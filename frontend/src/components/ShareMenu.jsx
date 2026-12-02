@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { generateStandaloneHtml, standaloneFileName } from "../lib/standaloneExport.js";
 import { getUser } from "../api.js";
+import EmbedModal from "./EmbedModal.jsx";
 
 /**
  * Persistent share control in the workspace header (same pattern as Google
@@ -25,6 +26,7 @@ export default function ShareMenu({ shareUrl, published, isPublic, listingStatus
   const [selfHostOpen, setSelfHostOpen] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
   const [apiBase, setApiBase] = useState(() => window.location.origin);
+  const [embedTab, setEmbedTab] = useState(null);
   const ref = useRef(null);
 
   useEffect(() => {
@@ -92,6 +94,14 @@ export default function ShareMenu({ shareUrl, published, isPublic, listingStatus
             <button type="button" className="primary small share-download-btn" disabled={!published} onClick={downloadStandalone}>
               {downloaded ? "Downloaded" : "Download"}
             </button>
+          </div>
+
+          <div className={`share-row ${published ? "" : "disabled"}`} onClick={() => { if (published) { setOpen(false); setEmbedTab("embed"); } }} title={published ? "" : "Publish this form first"}>
+            <div>
+              <strong>Embed on a website</strong>
+              <span>{published ? "Inline, pop-up or floating button, or an HTML file whose responses go to your own Sheet or device" : "Publish the form first"}</span>
+            </div>
+            {published && <span className="share-row-action">Get code</span>}
           </div>
 
           <div className={`share-row ${published ? "" : "disabled"}`} onClick={openInNewTab} title={published ? "" : "Publish this form first"}>
@@ -164,6 +174,7 @@ export default function ShareMenu({ shareUrl, published, isPublic, listingStatus
 
         </div>
       )}
+      {embedTab && form && <EmbedModal form={form} shareUrl={shareUrl} initialTab={embedTab} onClose={() => setEmbedTab(null)} />}
     </div>
   );
 }

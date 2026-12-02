@@ -14,6 +14,15 @@
 //   platform team may point apiBase at their own backend (see SETUP.md).
 // The public submit, upload and form endpoints accept requests from any
 // origin, including a file opened straight from disk (backend/server.js).
+//
+// Where responses go (options.delivery.mode), for owners who do not want them in a database:
+// - "guut" (default): GUUT's API, as above. Charts, AI insight, notifications and file uploads work.
+// - "endpoint": each response is POSTed as JSON to a URL the owner gives: a Google Apps Script web app
+//   that appends a row to a Google Sheet (docs/EMBEDDING.md has the script), Zapier/Make/n8n, a form
+//   service, or the owner's own server. GUUT never sees the answers. File questions are left out.
+// - "device": responses stay in this browser (localStorage) and the person running the device downloads
+//   them as CSV or JSON, or uploads them to GUUT later. For a kiosk or tablet at an event, or offline use.
+//   Responses typed on other computers never reach it. File questions are left out.
 
 function esc(s = "") {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -43,8 +52,20 @@ export function standaloneFileName(form) {
   return `${(form?.title || "form").replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "").toLowerCase() || "form"}.html`;
 }
 
-export function generateStandaloneHtml(form, apiBase, { appUrl = "" } = {}) {
+export const DELIVERY_MODES = ["guut", "endpoint", "device"];
+
+/** True when a URL is acceptable for the "endpoint" mode: https only (http allowed for localhost testing). */
+export function validEndpoint(url) {
+  try { const u = new URL(String(url).trim()); return u.protocol === "https:" || (u.protocol === "http:" && /^(localhost|127\.0\.0\.1)$/.test(u.hostname)); } catch { return false; }
+}
+
+export function generateStandaloneHtml(form, apiBase, { appUrl = "", delivery = {} } = {}) {
   const snap = snapshot(form);
+  const mode = DELIVERY_MODES.includes(delivery.mode) ? delivery.mode : "guut";
+  if (mode === "endpoint" && !validEndpoint(delivery.url)) throw new Error("Enter an https address for your endpoint.");
+  const deliver = { mode, url: mode === "endpoint" ? String(delivery.url).trim() : "" };
+  // Without GUUT there is nowhere to keep an uploaded file.
+  if (mode !== "guut") snap.fields = snap.fields.filter((f) => f.type !== "file");
   const base = (apiBase || "").replace(/\/$/, "");
   const home = (appUrl || base).replace(/\/$/, "");
   const primary = snap.theme.primaryColor || "#001549";
@@ -88,17 +109,24 @@ export function generateStandaloneHtml(form, apiBase, { appUrl = "" } = {}) {
   .brand { display:block; text-align:center; margin-top:18px; font-size:12px; color:#6b7280; text-decoration:none; }
   .brand:hover { text-decoration:underline; }
   .hidden { display:none !important; }
+  .device-bar { margin-top:14px; font-size:12px; color:#6b7280; text-align:center; }
+  .device-bar button { font:inherit; background:none; border:none; color:#6b7280; text-decoration:underline; cursor:pointer; padding:0 4px; }
+  .device-panel { margin-top:10px; padding:12px; border:1px solid #e5e7eb; border-radius:10px; background:#fff; display:flex; flex-wrap:wrap; gap:8px; justify-content:center; align-items:center; }
+  .device-panel button { text-decoration:none; border:1px solid #e5e7eb; border-radius:8px; padding:7px 12px; color:#1a1d29; background:#fff; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="card" id="app"><h1>${esc(snap.title)}</h1><p class="desc">Loading form...</p></div>
   <a class="brand hidden" id="brand" href="${esc(home)}" target="_blank" rel="noopener">Made with GUUT Forms</a>
+  ${mode === "device" ? '<div class="device-bar" id="devbar"></div>' : ""}
 </div>
 <script>
 (function () {
   var API_BASE = ${scriptJson(base)};
+  var DELIVERY = ${scriptJson(deliver)};
   var SNAPSHOT = ${scriptJson(snap)};
+  var STORE_KEY = "guut_responses_" + SNAPSHOT._id;
   var form = SNAPSHOT;
   var touched = false;
   var app = document.getElementById("app");
@@ -264,7 +292,21 @@ export function generateStandaloneHtml(form, apiBase, { appUrl = "" } = {}) {
       var btn = el.querySelector("button.submit");
       btn.disabled = true;
       btn.textContent = "Submitting...";
-      uploads.reduce(function (p, u) {
+      (DELIVERY.mode === "guut" ? sendToGuut(uploads, answers) : DELIVERY.mode === "endpoint" ? sendToEndpoint(answers) : saveOnDevice(answers))
+        .then(function () { showDone(); })
+        .catch(function (e) {
+          if (e && e.fields) e.fields.forEach(function (x) { fieldError(x.fieldId, x.message); });
+          err.textContent = (e && (e.error || e.message)) || "Could not reach the server. Check your connection and try again.";
+          if (e instanceof TypeError) err.textContent = "Could not reach the server. Check your connection and try again.";
+          err.classList.remove("hidden");
+          btn.disabled = false;
+          btn.textContent = "Submit";
+        });
+    });
+  }
+
+  function sendToGuut(uploads, answers) {
+      return uploads.reduce(function (p, u) {
         return p.then(function () {
           return fetch(API_BASE + "/api/uploads/" + form._id + "/" + encodeURIComponent(u.id), {
             method: "POST", headers: { "Content-Type": u.file.type || "application/octet-stream", "X-Filename": encodeURIComponent(u.file.name) }, body: u.file,
@@ -278,17 +320,93 @@ export function generateStandaloneHtml(form, apiBase, { appUrl = "" } = {}) {
         })
         .then(function (res) {
           if (!res.ok) return res.json().then(function (b) { throw b; });
-          showDone();
-        })
-        .catch(function (e) {
-          if (e && e.fields) e.fields.forEach(function (x) { fieldError(x.fieldId, x.message); });
-          err.textContent = (e && (e.error || e.message)) || "Could not reach the server. Check your connection and try again.";
-          if (e instanceof TypeError) err.textContent = "Could not reach the server. Check your connection and try again.";
-          err.classList.remove("hidden");
-          btn.disabled = false;
-          btn.textContent = "Submit";
         });
+  }
+
+  // Answers keyed by question text (what a spreadsheet wants), plus the raw ids.
+  function labelled(answers) {
+    var out = {}, used = {};
+    form.fields.forEach(function (f) {
+      var key = f.label || f.id, n = 2;
+      while (used[key]) key = (f.label || f.id) + " (" + n++ + ")";
+      used[key] = 1;
+      out[key] = answers[f.id] == null ? "" : answers[f.id];
     });
+    return out;
+  }
+  function record(answers) {
+    return { formId: form._id, formTitle: form.title, submittedAt: new Date().toISOString(), answers: labelled(answers), answersById: answers };
+  }
+
+  function sendToEndpoint(answers) {
+    var body = JSON.stringify(record(answers));
+    // text/plain keeps this a "simple" request (no CORS preflight). Google Apps Script cannot answer CORS
+    // at all, so for it the response is not readable: the request is still delivered.
+    var opaque = /^https:\\/\\/script\\.google(usercontent)?\\.com\\//.test(DELIVERY.url);
+    return fetch(DELIVERY.url, { method: "POST", mode: opaque ? "no-cors" : "cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: body })
+      .then(function (res) { if (!opaque && !res.ok) throw { error: "The response could not be saved (" + res.status + "). Please try again." }; });
+  }
+
+  function stored() { try { return JSON.parse(localStorage.getItem(STORE_KEY) || "[]"); } catch (e) { return []; } }
+  function saveOnDevice(answers) {
+    return new Promise(function (resolve, reject) {
+      try {
+        var all = stored();
+        all.push(record(answers));
+        localStorage.setItem(STORE_KEY, JSON.stringify(all));
+        deviceBar();
+        resolve();
+      } catch (e) { reject({ error: "This browser will not save responses (private mode or storage is full)." }); }
+    });
+  }
+  function download(name, type, text) {
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: type }));
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+  function csvCell(v) {
+    v = Array.isArray(v) ? v.join("; ") : v == null ? "" : String(v);
+    if (/^[=+\\-@]/.test(v)) v = "'" + v; // stop spreadsheet formulas
+    return /[",\\n\\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  }
+  function toCsv(rows) {
+    var cols = ["Submitted at"];
+    rows.forEach(function (r) { Object.keys(r.answers).forEach(function (k) { if (cols.indexOf(k) === -1) cols.push(k); }); });
+    return "\\ufeff" + [cols.map(csvCell).join(",")].concat(rows.map(function (r) {
+      return cols.map(function (c) { return csvCell(c === "Submitted at" ? r.submittedAt : r.answers[c]); }).join(",");
+    })).join("\\r\\n");
+  }
+  var panelOpen = false;
+  function deviceBar() {
+    var bar = document.getElementById("devbar");
+    if (!bar) return;
+    var rows = stored();
+    var slug = (form.title || "form").replace(/[^a-z0-9]+/gi, "-").toLowerCase();
+    bar.innerHTML = '<button type="button" id="dv-toggle">' + rows.length + " response" + (rows.length === 1 ? "" : "s") + " saved on this device</button>" +
+      (panelOpen ? '<div class="device-panel"><button type="button" id="dv-csv">Download CSV</button><button type="button" id="dv-json">Download JSON</button>' +
+        '<button type="button" id="dv-up">Upload to GUUT</button><button type="button" id="dv-clear">Clear</button><span id="dv-msg"></span></div>' : "");
+    document.getElementById("dv-toggle").onclick = function () { panelOpen = !panelOpen; deviceBar(); };
+    if (!panelOpen) return;
+    var msg = document.getElementById("dv-msg");
+    document.getElementById("dv-csv").onclick = function () { download(slug + "-responses.csv", "text/csv", toCsv(stored())); };
+    document.getElementById("dv-json").onclick = function () { download(slug + "-responses.json", "application/json", JSON.stringify(stored(), null, 2)); };
+    document.getElementById("dv-clear").onclick = function () {
+      if (!window.confirm("Delete the responses saved on this device? Download them first if you need them.")) return;
+      localStorage.removeItem(STORE_KEY); deviceBar();
+    };
+    document.getElementById("dv-up").onclick = function () {
+      // Sends each saved response to the form on GUUT, oldest first; the ones that arrive are removed here.
+      var left = stored(), sent = 0;
+      msg.textContent = "Uploading...";
+      (function next() {
+        if (!left.length) { localStorage.setItem(STORE_KEY, "[]"); msg.textContent = sent + " uploaded."; return setTimeout(deviceBar, 1500); }
+        fetch(API_BASE + "/api/submissions/" + form._id, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answers: left[0].answersById }) })
+          .then(function (res) { if (!res.ok) throw res; left.shift(); sent++; localStorage.setItem(STORE_KEY, JSON.stringify(left)); next(); })
+          .catch(function () { msg.textContent = sent + " uploaded, " + left.length + " left. Check the connection and try again."; });
+      })();
+    };
   }
 
   function showDone() {
@@ -307,7 +425,7 @@ export function generateStandaloneHtml(form, apiBase, { appUrl = "" } = {}) {
       title: live.title || "",
       description: live.description || "",
       theme: { primaryColor: (live.theme && live.theme.primaryColor) || "", backgroundColor: (live.theme && live.theme.backgroundColor) || "", headerImage: (live.theme && live.theme.headerImage) || "" },
-      fields: (live.fields || []).slice().sort(function (a, b) { return (a.order || 0) - (b.order || 0); }).map(function (f) {
+      fields: (live.fields || []).filter(function (f) { return DELIVERY.mode === "guut" || f.type !== "file"; }).slice().sort(function (a, b) { return (a.order || 0) - (b.order || 0); }).map(function (f) {
         return { id: f.id, type: f.type, label: f.label || "", placeholder: f.placeholder || "", required: !!f.required, options: f.options || [], accept: f.accept || [], showIf: f.showIf || null };
       }),
       hideBranding: !!live.hideBranding,
@@ -315,6 +433,7 @@ export function generateStandaloneHtml(form, apiBase, { appUrl = "" } = {}) {
   }
 
   render();
+  deviceBar();
 
   // Keep the shared file in step with the live form.
   fetch(API_BASE + "/api/forms/" + SNAPSHOT._id, { headers: { Accept: "application/json" } })

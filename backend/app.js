@@ -100,6 +100,9 @@ app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));
 // On Vercel the frontend is served as static files and never reaches this app.
 const distDir = path.resolve(__dirname, "../frontend/dist");
 if (!process.env.VERCEL && fs.existsSync(distDir)) {
+  // Published forms may be framed by any website (embed.js, iframe embed code). The app itself refuses
+  // to show anything but a public form inside a frame (App.jsx FRAMED), so the page is not clickjackable.
+  app.use((req, res, next) => { if (!req.path.startsWith("/api/")) res.removeHeader("X-Frame-Options"); next(); });
   app.use(express.static(distDir));
   app.get(/^\/(?!api\/).*/, (_req, res) => res.sendFile(path.join(distDir, "index.html")));
   console.log("Serving built frontend from /frontend/dist");

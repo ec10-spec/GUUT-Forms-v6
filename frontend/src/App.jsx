@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from "react";
 import Home from "./components/Home.jsx";
 import FormBuilder from "./components/FormBuilder.jsx";
 import FormRenderer from "./components/FormRenderer.jsx";
-import AboutPage from "./components/AboutPage.jsx";
 import AuthPage from "./components/AuthPage.jsx";
 import ExplorePage from "./components/ExplorePage.jsx";
 import AdminPage from "./components/AdminPage.jsx";
@@ -28,6 +27,10 @@ import { SAMPLE_FORM } from "./lib/sampleForm.js";
 import { track } from "./lib/funnel.js";
 import { api, getUser, getToken, saveUser, saveSession, clearSession } from "./api.js";
 import { confirmLeave } from "./lib/navGuard.js";
+
+// True when this page runs inside another website's frame. EMBEDDED: framed by embed.js (?embed=1).
+const FRAMED = (() => { try { return window.self !== window.top; } catch { return true; } })();
+const EMBEDDED = FRAMED && new URLSearchParams(window.location.search).get("embed") === "1";
 
 /** Parses the hash into a route. Real routes so browser back/forward work. */
 function parseHash(hash) {
@@ -199,13 +202,27 @@ function PublicFormPage({ id, user, onSaveTemplate }) {
     }
   }
 
+  // Inside another website (embed.js): report the page height so the frame grows to fit, and say when a
+  // response was sent. Only the parent page that framed us hears it; no answers are included.
+  useEffect(() => {
+    if (!EMBEDDED || !window.ResizeObserver) return;
+    // Measure the page itself: the document is never shorter than the frame, so it could only ever grow.
+    const page = () => document.querySelector(".public-page") || document.body;
+    const send = () => window.parent.postMessage({ type: "guut:height", height: page().getBoundingClientRect().height }, "*");
+    const ro = new ResizeObserver(send);
+    ro.observe(page());
+    send();
+    return () => ro.disconnect();
+  }, [form, error]);
+  const onSubmitted = () => { if (EMBEDDED) window.parent.postMessage({ type: "guut:submitted" }, "*"); };
+
   if (error) return <FormNotFound message={error} />;
   if (!form) return <div className="public-page"><p className="public-loading">Loading...</p></div>;
   // The owner's background covers the whole page, not just a band around the card.
   return (
-    <div className="public-page" style={{ background: form.theme?.backgroundColor || "#f6f7fb" }}>
+    <div className={`public-page ${EMBEDDED ? "embedded" : ""}`} style={{ background: form.theme?.backgroundColor || "#f6f7fb" }}>
       <div className="app-shell public-form-shell">
-        {user && (
+        {user && !EMBEDDED && (
           <div className="save-template-bar">
             <button className="secondary small" disabled={saving || saved} onClick={handleSaveTemplate}>
               {saved ? "Saved to your forms" : saving ? "Saving..." : "Save as template"}
@@ -213,17 +230,17 @@ function PublicFormPage({ id, user, onSaveTemplate }) {
             {saveError && <span className="error">{saveError}</span>}
           </div>
         )}
-        <FormRenderer form={form} fullPage hideBranding={!!form.hideBranding} />
+        <FormRenderer form={form} fullPage hideBranding={!!form.hideBranding} onSubmitted={onSubmitted} />
         <div className="public-foot">
           {!form.hideBranding && (
-            <a className="made-with" href="/?ref=form#/" onClick={() => track("made_with_click")} aria-label="Made with GUUT Forms. Make your own form">
+            <a className="made-with" href="/?ref=form#/" target={EMBEDDED ? "_blank" : undefined} rel={EMBEDDED ? "noopener" : undefined} onClick={() => track("made_with_click")} aria-label="Made with GUUT Forms. Make your own form">
               <Logo variant="mark" height={16} /> Made with GUUT Forms
             </a>
           )}
-          <button type="button" className="link-quiet" onClick={() => openReport("form")}>Report a problem with this form</button>
+          {!EMBEDDED && <button type="button" className="link-quiet" onClick={() => openReport("form")}>Report a problem with this form</button>}
         </div>
       </div>
-      <ReportWidget />
+      {!EMBEDDED && <ReportWidget />}
     </div>
   );
 }
@@ -386,6 +403,17 @@ export default function App() {
     navigate("/");
   }
 
+  // Inside another site's frame only a public form may show. Anything else (sign-in, the workspace) is a
+  // clickjacking risk, so it offers a new tab instead.
+  if (FRAMED && route.name !== "public") {
+    return (
+      <div className="frame-guard">
+        <Logo variant="horizontal" height={28} />
+        <a className="primary btn-link" href={window.location.href.replace(/[?&]embed=1/, "")} target="_blank" rel="noopener">Open GUUT Forms in a new tab</a>
+      </div>
+    );
+  }
+
   // Public form fill opens standalone (no app chrome).
   if (route.name === "example") return <ExampleFormPage onStart={() => navigate(user ? "/" : "/signup")} />;
   if (route.name === "public") {
@@ -405,7 +433,8 @@ export default function App() {
   const isCompanyAdmin = isBusiness && user?.role === "admin";
   const waiting = ["pending", "declined"].includes(user?.membership?.status) && !user?.companyId;
   const needsAuth = !isPublicRoute; // home / new / edit / settings require a login
-  const landing = route.name === "home" && !user; // signed-out visitors get the product page, not a login box
+  // Signed-out visitors get the product page, not a login box. About is a section of that page.
+  const landing = (route.name === "home" && !user) || route.name === "about";
 
   const pages = [
     { hash: "/", label: "Forms", icon: "forms" },
@@ -459,7 +488,7 @@ export default function App() {
             <AuthPage key={`join-${route.code}`} joinCode={route.code} onAuth={afterAuth} />
           )
         ) : landing ? (
-          <LandingPage onStart={() => navigate("/signup")} onExample={() => navigate("/example")} />
+          <LandingPage key={route.name} focus={route.name === "about" ? "about" : undefined} onStart={() => navigate(user ? "/" : "/signup")} onExample={() => navigate("/example")} />
         ) : (route.name === "signin" || route.name === "signup") && user ? (
           <SignedInRedirect onGo={() => navigate("/")} />
         ) : route.name === "signin" || route.name === "signup" || (needsAuth && !user) ? (
@@ -484,8 +513,6 @@ export default function App() {
                 onSaveTemplate={(copy) => { setActiveForm(copy); navigate(`/edit/${copy._id}`); }}
               />
             )}
-
-            {route.name === "about" && <AboutPage onStart={() => navigate(user ? "/" : "/signup")} />}
 
             {route.name === "privacy" && <PrivacyPage />}
 

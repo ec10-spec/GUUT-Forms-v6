@@ -37,6 +37,9 @@ function parseHash(hash) {
   const h = hash.replace(/^#/, "") || "/";
   if (h === "/") return { name: "home" };
   if (h === "/about") return { name: "about" };
+  // Sections of the public page, linked from the top bar.
+  if (h === "/who") return { name: "about", focus: "who" };
+  if (h === "/plans") return { name: "about", focus: "plans" };
   if (h === "/explore") return { name: "explore" };
   if (h === "/admin" || h === "/reports") return { name: "admin" };
   if (h === "/settings") return { name: "settings" };
@@ -488,7 +491,7 @@ export default function App() {
             <AuthPage key={`join-${route.code}`} joinCode={route.code} onAuth={afterAuth} />
           )
         ) : landing ? (
-          <LandingPage key={route.name} focus={route.name === "about" ? "about" : undefined} onStart={() => navigate(user ? "/" : "/signup")} onExample={() => navigate("/example")} />
+          <LandingPage key={`${route.name}-${route.focus || ""}`} focus={route.name === "about" ? route.focus || "about" : undefined} onStart={() => navigate(user ? "/" : "/signup")} onExample={() => navigate("/example")} />
         ) : (route.name === "signin" || route.name === "signup") && user ? (
           <SignedInRedirect onGo={() => navigate("/")} />
         ) : route.name === "signin" || route.name === "signup" || (needsAuth && !user) ? (

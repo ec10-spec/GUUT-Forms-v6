@@ -1615,7 +1615,7 @@ details.advanced label + label { margin-top: 10px; }
 .lo-nums b { display: block; font-size: clamp(32px, 5vw, 54px); font-weight: 800; letter-spacing: -.04em; line-height: 1; color: var(--lo-ink); }
 .lo-nums span { display: block; margin-top: 10px; color: var(--lo-muted); font-size: 15px; }
 
-.lo-section { padding: 96px 0; scroll-margin-top: 72px; }
+.lo-section { padding: 96px 0; scroll-margin-top: 100px; }
 .lo-section.lo-tight { padding-top: 0; }
 .lo-head { text-align: center; max-width: 760px; margin: 0 auto; }
 .lo-head h2 { font-size: clamp(32px, 5.2vw, 58px); margin-top: 16px; }
@@ -1706,3 +1706,29 @@ details.advanced label + label { margin-top: 10px; }
 .embed-alt { margin-top: 2px; }
 .embed-alt .embed-code { margin: 6px 0; }
 @media (max-width: 720px) { .embed-kinds, .embed-cols { grid-template-columns: 1fr; } }
+
+/* Floating top bar (signed-out pages), from the "Open" landing design */
+header.pub-bar { position: sticky; top: 14px; z-index: 40; width: calc(100% - 32px); max-width: 1080px; margin: 14px auto 0; padding: 10px 12px 10px 16px; gap: 22px;
+  background: color-mix(in srgb, var(--card) 92%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  border: 1px solid var(--border); border-radius: 18px; box-shadow: 0 8px 30px -18px rgba(0, 21, 71, .35); }
+header.pub-bar .pub-nav { gap: 12px; flex: 1; justify-content: flex-end; }
+header.pub-bar .pub-links { gap: 4px; margin-right: 8px; }
+header.pub-bar .pub-link { font-size: 15px; font-weight: 600; padding: 8px 10px; }
+header.pub-bar .pub-signin, header.pub-bar .pub-start { font: 700 15px/1 inherit; padding: 11px 16px; border-radius: 12px; margin: 0; }
+header.pub-bar .pub-signin { background: transparent; color: var(--logo-ink); border: 2px solid var(--logo-ink); }
+header.pub-bar .pub-signin:hover:not(:disabled), header.pub-bar .pub-signin.active { background: var(--surface-2); border-color: var(--logo-ink); }
+header.pub-bar .pub-start { background: #001547; color: #fff; border: 2px solid #001547; }
+header.pub-bar .pub-start:hover:not(:disabled) { background: #0a2566; border-color: #0a2566; }
+:root[data-theme="dark"] header.pub-bar .pub-start { background: #2c4d9e; border-color: #2c4d9e; }
+header.pub-bar .pub-sheet { top: calc(100% + 8px); left: 0; right: 0; }
+@media (max-width: 860px) {
+  header.pub-bar .pub-links { display: none; }
+  header.pub-bar .pub-menu-btn { display: inline-grid; place-items: center; width: 40px; height: 40px; }
+}
+@media (max-width: 480px) {
+  header.pub-bar { width: calc(100% - 20px); margin-top: 10px; top: 10px; padding: 8px 8px 8px 12px; gap: 8px; }
+  header.pub-bar .pub-nav { gap: 6px; }
+  header.pub-bar .pub-signin, header.pub-bar .pub-start { padding: 9px 11px; font-size: 14px; }
+  header.pub-bar .pub-brand .logo { max-width: 104px; }
+}
+header.pub-bar > .pub-brand, header.pub-bar > .pub-nav { position: relative; z-index: 42; }

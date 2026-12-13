@@ -1,6 +1,6 @@
 # Putting a GUUT form on another company's website
 
-Owners find all of this under Share, "Embed on a website" (`EmbedModal.jsx`). There are two routes: embed code (the form stays hosted by GUUT) and the HTML file (one self-contained file the other site hosts itself).
+Owners find all of this under Share, "Embed on a website" (`EmbedModal.jsx`), with paste steps per site builder (any website, WordPress, Squarespace, Shopify, Webflow, Wix, Google Sites). "Preview on a sample site" opens `embed-preview.html`: a pretend company page with the form embedded, switchable between styles and desktop or phone, so owners can test without a website. There are two routes: embed code (the form stays hosted by GUUT) and the HTML file (one self-contained file the other site hosts itself).
 
 ## 1. Embed code (recommended)
 
@@ -12,7 +12,7 @@ One line, pasted where the form should appear. `embed.js` is served by the GUUT 
 | Pop-up button | `... data-mode="popup" data-button="Give feedback"></script>` | A button on the page; the form opens in an overlay over the page (Escape, the close button or a click outside closes it). |
 | Floating button | `... data-mode="floating" data-button="Feedback"></script>` | A button fixed in the bottom-right corner, for site-wide feedback. |
 | Own button | `<button data-guut-open="FORM_ID">Contact us</button>` plus embed.js once on the page, or `GuutForms.open("FORM_ID")` in code | When the site already has a button or link. |
-| Plain iframe | `<iframe src="https://APP/#/f/FORM_ID" width="100%" height="900" style="border:0"></iframe>` | Site builders that strip scripts (some Wix, Squarespace and Google Sites blocks). Fixed height. |
+| Iframe (fallback under Inline) | `<iframe src="https://APP/#/f/FORM_ID" width="100%" height="900" style="border:0"></iframe>` | Site builders that run custom code in their own box or strip scripts (Wix, Google Sites). Fixed height. |
 
 Optional attributes: `data-color` (button colour), `data-height` (starting inline height), `data-close-after-submit="3"` (pop-up closes itself N seconds after a response). The host page receives `guut:submitted`, `guut:open` and `guut:close` events on `window` (detail: `formId`, never the answers), for its own analytics.
 

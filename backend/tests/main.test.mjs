@@ -426,6 +426,14 @@ try {
   try { new Function(scripts[0][1]); parses = true; } catch {}
   check("generated HTML has one script that parses (title with </script> is escaped)", scripts.length === 1 && parses);
   check("generated HTML posts to the given API base", html.includes('"https://guut.example.test"') && html.includes(hid));
+  const parsesAll = (h) => { try { [...h.matchAll(/<script>([\s\S]*?)<\/script>/g)].forEach((m) => new Function(m[1])); return true; } catch { return false; } };
+  const devHtml = generateStandaloneHtml({ ...hf.body, _id: hid }, "https://guut.example.test", { delivery: { mode: "device" } });
+  check("device-only HTML parses and keeps answers in this browser", parsesAll(devHtml) && devHtml.includes('"mode":"device"') && devHtml.includes("localStorage"));
+  const hookHtml = generateStandaloneHtml({ ...hf.body, _id: hid }, "https://guut.example.test", { delivery: { mode: "endpoint", url: "https://script.google.com/macros/s/x/exec" } });
+  check("endpoint HTML parses and posts to the owner's address", parsesAll(hookHtml) && hookHtml.includes("https://script.google.com/macros/s/x/exec"));
+  let badHook = false;
+  try { generateStandaloneHtml({ ...hf.body, _id: hid }, "https://guut.example.test", { delivery: { mode: "endpoint", url: "ftp://x" } }); } catch { badHook = true; }
+  check("endpoint HTML needs an https address", badHook);
 
   suite("v12: pricing tiers, upgrade, team reviewers, GUUT AI, sign-in providers");
   const plansNow = (await api("GET", "/plans")).body;

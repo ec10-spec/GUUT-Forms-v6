@@ -156,7 +156,7 @@ export default function FormRenderer({ form, onSubmitted, previewOnly = false, f
           <p className="submitted-message" style={{ color: accent }}>{demo ? "This is what respondents see after they submit. Nothing was sent: this is a sample form." : "Thanks, your response was recorded."}</p>
           {demo && demoNote}
           <button type="button" className="secondary" onClick={() => { setAnswers({}); setFieldErrors({}); setDone(false); }}>Submit another response</button>
-          {!hideBranding && <a className="thanks-brand" href="/"><Logo variant="mark" height={16} /> Made with GUUT Forms</a>}
+          {!hideBranding && !fullPage && <a className="thanks-brand" href="/"><Logo variant="mark" height={16} /> Made with GUUT Forms</a>}
         </div>
       </div>
     );

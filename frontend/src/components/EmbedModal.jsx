@@ -115,6 +115,7 @@ export default function EmbedModal({ form, shareUrl, initialTab = "embed", onClo
             <textarea className="embed-code" readOnly rows={3} value={code} onFocus={(e) => e.target.select()} aria-label="Embed code" />
             <div className="row-gap">
               <button className="primary" onClick={() => copy("code", code)}>{copied === "code" ? "Copied" : "Copy code"}</button>
+              <a className="btn-link secondary" href={`${origin}/embed-preview.html?form=${form._id}&mode=${kind === "iframe" ? "inline" : kind}`} target="_blank" rel="noopener">Preview on a sample site</a>
               {kind !== "iframe" && <span className="settings-hint">Own button instead? Add <code>data-guut-open="{form._id}"</code> to it and load embed.js once.</span>}
             </div>
           </>

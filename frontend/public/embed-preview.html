@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Embed preview: sample website</title>
+<style>
+  body { margin: 0; font: 16px/1.6 Georgia, "Times New Roman", serif; color: #2b2b2b; background: #fbf7f1; }
+  .note { font: 13px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; background: #001549; color: #fff; padding: 10px 16px; display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+  .note a, .note button { color: #001549; background: #F6B91E; border: 0; border-radius: 6px; padding: 5px 10px; font: 600 13px -apple-system, "Segoe UI", Roboto, sans-serif; text-decoration: none; cursor: pointer; }
+  .note a.off { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.4); }
+  header { padding: 22px 24px; border-bottom: 1px solid #e7dccb; display: flex; justify-content: space-between; align-items: center; }
+  header strong { font-size: 22px; letter-spacing: .02em; }
+  header nav { display: flex; gap: 18px; font-size: 15px; color: #6b5d4a; }
+  main { max-width: 760px; margin: 0 auto; padding: 36px 24px 80px; }
+  h1 { font-size: 34px; margin: 0 0 10px; }
+  p { color: #5a5146; }
+  .slot { margin: 26px 0; }
+  #log { font: 12px/1.5 ui-monospace, Menlo, monospace; background: #fff; border: 1px dashed #d8cbb6; border-radius: 8px; padding: 10px 12px; color: #6b5d4a; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div class="note">
+  <span>Preview of a GUUT form on a sample website (this page is not public). Style:</span>
+  <a data-mode="inline" href="#">Inline</a><a data-mode="popup" href="#">Pop-up button</a><a data-mode="floating" href="#">Floating button</a>
+</div>
+<header><strong>Corner Bakery &amp; Coffee</strong><nav><span>Menu</span><span>Visit</span><span>Contact</span></nav></header>
+<main>
+  <h1>Tell us how we did</h1>
+  <p>Thanks for stopping by. This is where a company's own page text would sit, above and below your form.</p>
+  <div class="slot" id="slot"></div>
+  <p>More of the company's page continues here. Responses you send in this preview are real and appear under Responses.</p>
+  <div id="log">Events from the form appear here.</div>
+</main>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  var id = q.get("form") || "";
+  var mode = q.get("mode") || "inline";
+  var log = document.getElementById("log");
+  document.querySelectorAll(".note [data-mode]").forEach(function (a) {
+    if (a.getAttribute("data-mode") !== mode) a.classList.add("off");
+    a.href = "?form=" + encodeURIComponent(id) + "&mode=" + a.getAttribute("data-mode");
+  });
+  if (!/^[a-f0-9]{24}$/i.test(id)) { log.textContent = "Open this page from Share, Embed on a website, Preview."; return; }
+  ["guut:submitted", "guut:open", "guut:close"].forEach(function (n) {
+    window.addEventListener(n, function (e) { log.textContent = new Date().toLocaleTimeString() + "  " + n + "  form " + e.detail.formId + "\n" + (log.textContent.indexOf("Events") === 0 ? "" : log.textContent); });
+  });
+  var s = document.createElement("script");
+  s.src = "/embed.js";
+  s.setAttribute("data-guut-form", id);
+  if (mode !== "inline") { s.setAttribute("data-mode", mode); s.setAttribute("data-button", mode === "floating" ? "Feedback" : "Give feedback"); }
+  document.getElementById("slot").appendChild(s);
+})();
+</script>
+</body>
+</html>

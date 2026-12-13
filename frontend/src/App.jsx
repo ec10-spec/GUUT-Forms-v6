@@ -548,14 +548,8 @@ export default function App() {
             )}
 
             {(route.name === "new" || route.name === "edit") && (() => {
-              if (route.name === "new" && !pendingDraft.current) {
-                return (
-                  <div className="empty-hint">
-                    <p>Nothing to build yet.</p>
-                    <button className="primary" onClick={() => navigate("/")}>Start a new form</button>
-                  </div>
-                );
-              }
+              // Opened #/new directly (bookmark, refresh): start a blank form instead of a dead end.
+              if (route.name === "new" && !pendingDraft.current) pendingDraft.current = { title: "Untitled Form", description: "", fields: [], source: "manual", generationPrompt: null };
               const isNew = route.name === "new";
               if (!isNew && (loadingActiveForm || !activeForm || activeForm._id !== route.id)) return <p className="empty-hint">Loading...</p>;
               const key = isNew ? `new-${draftKey}` : promoted.current?.id === route.id ? promoted.current.key : `edit-${route.id}`;

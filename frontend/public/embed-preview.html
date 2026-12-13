@@ -4,54 +4,141 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Embed preview: sample website</title>
+<title>Embed preview | GUUT Forms</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style>
-  body { margin: 0; font: 16px/1.6 Georgia, "Times New Roman", serif; color: #2b2b2b; background: #fbf7f1; }
-  .note { font: 13px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; background: #001549; color: #fff; padding: 10px 16px; display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
-  .note a, .note button { color: #001549; background: #F6B91E; border: 0; border-radius: 6px; padding: 5px 10px; font: 600 13px -apple-system, "Segoe UI", Roboto, sans-serif; text-decoration: none; cursor: pointer; }
-  .note a.off { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.4); }
-  header { padding: 22px 24px; border-bottom: 1px solid #e7dccb; display: flex; justify-content: space-between; align-items: center; }
-  header strong { font-size: 22px; letter-spacing: .02em; }
-  header nav { display: flex; gap: 18px; font-size: 15px; color: #6b5d4a; }
-  main { max-width: 760px; margin: 0 auto; padding: 36px 24px 80px; }
-  h1 { font-size: 34px; margin: 0 0 10px; }
-  p { color: #5a5146; }
-  .slot { margin: 26px 0; }
-  #log { font: 12px/1.5 ui-monospace, Menlo, monospace; background: #fff; border: 1px dashed #d8cbb6; border-radius: 8px; padding: 10px 12px; color: #6b5d4a; white-space: pre-wrap; }
+  :root { --navy: #001549; --amber: #F6B91E; --ui: -apple-system, "Segoe UI", Roboto, Inter, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  button { font: inherit; }
+
+  /* Preview toolbar (GUUT's own UI) */
+  .bar { position: sticky; top: 0; z-index: 2147483001; font: 14px/1.4 var(--ui); background: #fff; border-bottom: 1px solid #e3e6ee; box-shadow: 0 4px 18px -12px rgba(0,21,73,.35); }
+  .bar-in { max-width: 1180px; margin: 0 auto; padding: 12px 20px; display: flex; gap: 14px 22px; align-items: center; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--navy); margin-right: auto; }
+  .brand img { height: 24px; }
+  .brand span { font-weight: 500; color: #5c6578; border-left: 1px solid #e3e6ee; padding-left: 10px; }
+  .seg { display: inline-flex; background: #f1f3f8; border-radius: 10px; padding: 3px; gap: 2px; }
+  .seg button { border: 0; background: transparent; padding: 7px 12px; border-radius: 8px; color: #5c6578; font-weight: 600; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: #fff; color: var(--navy); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .lbl { font-size: 12px; font-weight: 600; color: #5c6578; margin-right: 6px; }
+  .code { max-width: 1180px; margin: 0 auto; padding: 0 20px 12px; display: flex; gap: 10px; align-items: center; }
+  .code code { flex: 1; min-width: 0; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; background: #f6f7fb; border: 1px solid #e3e6ee; border-radius: 8px; padding: 8px 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #1a1d29; }
+  .btn { border: 0; border-radius: 8px; padding: 8px 14px; font-weight: 700; cursor: pointer; background: var(--navy); color: #fff; white-space: nowrap; }
+  .btn.ghost { background: #fff; color: var(--navy); border: 1px solid #cfd5e3; }
+  .hint { font: 13px/1.5 var(--ui); color: #5c6578; max-width: 1180px; margin: 0 auto; padding: 0 20px 12px; }
+  .stage { background: #eceff5; min-height: calc(100vh - 120px); padding: 28px 16px 60px; }
+  .phone { width: 390px; height: 780px; margin: 0 auto; border: 10px solid #1a1d29; border-radius: 36px; overflow: hidden; background: #fff; box-shadow: 0 30px 60px -30px rgba(0,0,0,.5); }
+  .phone iframe { width: 100%; height: 100%; border: 0; display: block; }
+  .desk { max-width: 1180px; margin: 0 auto; border-radius: 12px; overflow: hidden; box-shadow: 0 30px 60px -36px rgba(0,0,0,.45); }
+  .chrome { background: #dfe3eb; padding: 9px 12px; display: flex; gap: 6px; align-items: center; }
+  .chrome i { width: 10px; height: 10px; border-radius: 50%; background: #c3c9d6; }
+  .chrome em { font: 12px var(--ui); font-style: normal; color: #5c6578; background: #fff; border-radius: 6px; padding: 3px 12px; margin-left: 10px; flex: 1; max-width: 360px; }
+  .err { font: 15px/1.5 var(--ui); max-width: 560px; margin: 60px auto; background: #fff; border-radius: 12px; padding: 24px; color: #1a1d29; }
+
+  /* The pretend company website */
+  .site { font: 17px/1.65 Georgia, "Times New Roman", serif; color: #2b2b2b; background: #fbf7f1; min-height: 760px; }
+  .site header { padding: 18px 28px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #eadfcd; }
+  .site header b { font-size: 21px; letter-spacing: .02em; }
+  .site header nav { display: flex; gap: 20px; font-size: 15px; color: #6b5d4a; }
+  .site .hero { padding: 46px 28px; background: linear-gradient(135deg, #6b4423, #b9824a); color: #fff8ee; }
+  .site .hero h1 { margin: 0 0 6px; font-size: 34px; }
+  .site .hero p { margin: 0; opacity: .9; }
+  .site main { max-width: 720px; margin: 0 auto; padding: 34px 24px 60px; }
+  .site main h2 { font-size: 26px; margin: 0 0 8px; }
+  .site main p { color: #5a5146; margin: 0 0 14px; }
+  .site .slot { margin: 22px 0; padding: 6px; border: 2px dashed #d9c7a8; border-radius: 12px; }
+  .site .slot-label { font: 600 11px var(--ui); letter-spacing: .08em; text-transform: uppercase; color: #a08660; margin: 2px 6px 6px; }
+  .site footer { padding: 26px 28px; border-top: 1px solid #eadfcd; color: #8a7b66; font-size: 14px; }
+  .events { font: 12px/1.6 ui-monospace, Menlo, monospace; background: #fff; border: 1px solid #eadfcd; border-radius: 8px; padding: 10px 12px; color: #6b5d4a; white-space: pre-wrap; min-height: 42px; }
+  @media (max-width: 640px) { .site header nav { display: none; } .site .hero h1 { font-size: 27px; } .bar-in { padding: 10px 14px; } .code { padding: 0 14px 10px; } .hint { display: none; } }
 </style>
 </head>
 <body>
-<div class="note">
-  <span>Preview of a GUUT form on a sample website (this page is not public). Style:</span>
-  <a data-mode="inline" href="#">Inline</a><a data-mode="popup" href="#">Pop-up button</a><a data-mode="floating" href="#">Floating button</a>
-</div>
-<header><strong>Corner Bakery &amp; Coffee</strong><nav><span>Menu</span><span>Visit</span><span>Contact</span></nav></header>
-<main>
-  <h1>Tell us how we did</h1>
-  <p>Thanks for stopping by. This is where a company's own page text would sit, above and below your form.</p>
-  <div class="slot" id="slot"></div>
-  <p>More of the company's page continues here. Responses you send in this preview are real and appear under Responses.</p>
-  <div id="log">Events from the form appear here.</div>
-</main>
+<div id="app"></div>
 <script>
 (function () {
   var q = new URLSearchParams(location.search);
   var id = q.get("form") || "";
-  var mode = q.get("mode") || "inline";
-  var log = document.getElementById("log");
-  document.querySelectorAll(".note [data-mode]").forEach(function (a) {
-    if (a.getAttribute("data-mode") !== mode) a.classList.add("off");
-    a.href = "?form=" + encodeURIComponent(id) + "&mode=" + a.getAttribute("data-mode");
-  });
-  if (!/^[a-f0-9]{24}$/i.test(id)) { log.textContent = "Open this page from Share, Embed on a website, Preview."; return; }
-  ["guut:submitted", "guut:open", "guut:close"].forEach(function (n) {
-    window.addEventListener(n, function (e) { log.textContent = new Date().toLocaleTimeString() + "  " + n + "  form " + e.detail.formId + "\n" + (log.textContent.indexOf("Events") === 0 ? "" : log.textContent); });
-  });
-  var s = document.createElement("script");
-  s.src = "/embed.js";
-  s.setAttribute("data-guut-form", id);
-  if (mode !== "inline") { s.setAttribute("data-mode", mode); s.setAttribute("data-button", mode === "floating" ? "Feedback" : "Give feedback"); }
-  document.getElementById("slot").appendChild(s);
+  var mode = ["inline", "popup", "floating"].indexOf(q.get("mode")) >= 0 ? q.get("mode") : "inline";
+  var view = q.get("view") === "phone" ? "phone" : "desktop";
+  var bare = q.get("bare") === "1"; // the page inside the phone frame: website only, no toolbar
+  var app = document.getElementById("app");
+  var origin = location.origin;
+  var MODES = { inline: "Inline", popup: "Pop-up button", floating: "Floating button" };
+  var HINTS = {
+    inline: "Paste the code where the form should appear on the page. The form grows to fit, so there is no inner scrollbar.",
+    popup: "Paste the code where the button should appear. The form opens over the page; Escape or the close button shuts it.",
+    floating: "Paste the code once in the site's footer or custom code settings to show the button on every page.",
+  };
+
+  function snippet() {
+    var s = '<script src="' + origin + '/embed.js" data-guut-form="' + id + '"';
+    if (mode === "popup") s += ' data-mode="popup" data-button="Give feedback"';
+    if (mode === "floating") s += ' data-mode="floating" data-button="Feedback"';
+    return s + "></scr" + "ipt>";
+  }
+  function url(over) {
+    var p = new URLSearchParams({ form: id, mode: over.mode || mode, view: over.view || view });
+    if (over.bare) p.set("bare", "1");
+    return "?" + p.toString();
+  }
+  function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+
+  if (!/^[a-f0-9]{24}$/i.test(id)) {
+    app.innerHTML = '<div class="err"><b>No form chosen.</b><br>Open this preview from a published form: Share, Embed on a website, Preview on a sample site.</div>';
+    return;
+  }
+
+  function site() {
+    return '<div class="site"><header><b>Corner Bakery &amp; Coffee</b><nav><span>Menu</span><span>Visit</span><span>Contact</span></nav></header>' +
+      '<div class="hero"><h1>Tell us how we did</h1><p>Fresh bread, good coffee, and a form from GUUT.</p></div>' +
+      '<main><h2>Your visit</h2><p>This is a pretend company page. Its own text sits above and below your form, the way it would on a real website.</p>' +
+      '<div class="slot"><p class="slot-label">Your embed code goes here</p><div id="slot"></div></div>' +
+      '<p>Responses sent from this preview are real and show up under Responses.</p>' +
+      '<div class="events" id="events">Form events (open, close, submitted) appear here.</div></main>' +
+      '<footer>Corner Bakery &amp; Coffee, 12 Market Street</footer></div>';
+  }
+  function load() {
+    var log = document.getElementById("events");
+    ["guut:submitted", "guut:open", "guut:close"].forEach(function (n) {
+      window.addEventListener(n, function () {
+        var first = log.textContent.indexOf("Form events") === 0;
+        log.textContent = new Date().toLocaleTimeString() + "   " + n.replace("guut:", "") + (first ? "" : "\n" + log.textContent);
+      });
+    });
+    var s = document.createElement("script");
+    s.src = "/embed.js";
+    s.setAttribute("data-guut-form", id);
+    if (mode === "popup") { s.setAttribute("data-mode", "popup"); s.setAttribute("data-button", "Give feedback"); }
+    if (mode === "floating") { s.setAttribute("data-mode", "floating"); s.setAttribute("data-button", "Feedback"); }
+    document.getElementById("slot").appendChild(s);
+  }
+
+  if (bare) { app.innerHTML = site(); load(); return; }
+
+  var segMode = Object.keys(MODES).map(function (m) { return '<button type="button" data-m="' + m + '" aria-pressed="' + (m === mode) + '">' + MODES[m] + "</button>"; }).join("");
+  var segView = ["desktop", "phone"].map(function (v) { return '<button type="button" data-v="' + v + '" aria-pressed="' + (v === view) + '">' + (v === "desktop" ? "Desktop" : "Phone") + "</button>"; }).join("");
+  app.innerHTML =
+    '<div class="bar"><div class="bar-in">' +
+      '<div class="brand"><img src="/guut-logo-horizontal.svg" alt="GUUT Forms"><span>Embed preview</span></div>' +
+      '<div><span class="lbl">Style</span><div class="seg" id="modes">' + segMode + "</div></div>" +
+      '<div><span class="lbl">Screen</span><div class="seg" id="views">' + segView + "</div></div>" +
+    "</div>" +
+    '<div class="code"><code id="code" title="' + esc(snippet()) + '">' + esc(snippet()) + '</code><button class="btn" id="copy" type="button">Copy code</button></div>' +
+    '<p class="hint">' + HINTS[mode] + "</p></div>" +
+    '<div class="stage">' + (view === "phone"
+      ? '<div class="phone"><iframe title="Sample website on a phone" src="' + url({ bare: true }) + '"></iframe></div>'
+      : '<div class="desk"><div class="chrome"><i></i><i></i><i></i><em>cornerbakery.example</em></div>' + site() + "</div>") + "</div>";
+
+  document.getElementById("modes").onclick = function (e) { var m = e.target.getAttribute("data-m"); if (m) location.search = url({ mode: m }); };
+  document.getElementById("views").onclick = function (e) { var v = e.target.getAttribute("data-v"); if (v) location.search = url({ view: v }); };
+  document.getElementById("copy").onclick = function () {
+    var b = this;
+    var done = function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy code"; }, 1500); };
+    if (navigator.clipboard) navigator.clipboard.writeText(snippet()).then(done, done); else done();
+  };
+  if (view === "desktop") load();
 })();
 </script>
 </body>

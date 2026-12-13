@@ -24,10 +24,27 @@ export const SHEETS_SCRIPT = `function doPost(e) {
 }`;
 
 const EMBEDS = [
-  ["inline", "Inline", "The form sits in the page and grows to fit it. Best for a contact or sign-up page."],
-  ["popup", "Pop-up button", "A button on the page opens the form over the page. Best when the form is not the main content."],
-  ["floating", "Floating button", "A button in the bottom-right corner on every page that has the code. Best for site-wide feedback."],
-  ["iframe", "Plain iframe", "For site builders that block scripts. Fixed height, so it may scroll inside."],
+  ["inline", "Inline", "Sits in the page and grows to fit. For a contact or sign-up page."],
+  ["popup", "Pop-up button", "A button that opens the form over the page."],
+  ["floating", "Floating button", "A corner button on every page, for site-wide feedback."],
+];
+
+// Where to paste the code on common website builders. "frame" marks builders that run custom code inside
+// their own box, where the iframe version (fixed height) behaves better than the script.
+const PLATFORMS = [
+  ["Any website", "Paste the code into the page's HTML where the form should appear. For the floating button, paste it once before </body> in the site template."],
+  ["WordPress", "Edit the page, add a Custom HTML block, paste the code and update. Floating button: add it to the footer with a header and footer code plugin."],
+  ["Squarespace", "Edit the page, add a Code block, paste the code and save. Floating button: paste it in the Footer box of the site's Code Injection settings. Custom code needs a Squarespace plan that allows it."],
+  ["Shopify", "Online Store, Pages, edit the page, click Show HTML (<>), paste the code and save. Floating button: Edit code, theme.liquid, paste just before </body>."],
+  ["Webflow", "Drag an Embed element onto the page, paste the code and publish. Floating button: Site settings, Custom code, Footer code."],
+  ["Wix", "Add, Embed code, Embed HTML, choose Code, and paste the iframe version below. Set the box height to fit the form.", "frame"],
+  ["Google Sites", "Insert, Embed, Embed code, paste the iframe version below, then drag the box taller to fit the form.", "frame"],
+];
+
+const HTML_STEPS = [
+  ["Put it on a website", "Upload the file with your site's file manager or hosting (any host that serves plain files, such as Netlify Drop or GitHub Pages) and share its address, or link to it from a page."],
+  ["Send it", "Attach it to an email or put it in a shared drive. People open it in any browser; no account needed."],
+  ["Use it offline", "With \"This device only\", open it on a tablet or laptop at an event. Download the CSV afterwards, or upload the answers to GUUT when you are back online."],
 ];
 
 const DELIVERY = [
@@ -42,7 +59,6 @@ function embedCode(kind, origin, form, shareUrl) {
   const title = String(form.title || "Form").replace(/"/g, "&quot;");
   if (kind === "popup") return `<script src="${src}" data-guut-form="${id}" data-mode="popup" data-button="${title}"></script>`;
   if (kind === "floating") return `<script src="${src}" data-guut-form="${id}" data-mode="floating" data-button="Feedback"></script>`;
-  if (kind === "iframe") return `<iframe src="${shareUrl}" width="100%" height="900" style="border:0" title="${title}"></iframe>`;
   return `<script src="${src}" data-guut-form="${id}"></script>`;
 }
 
@@ -51,6 +67,11 @@ function embedCode(kind, origin, form, shareUrl) {
  * download it as one HTML file and choose where its responses go (GUUT, the owner's own endpoint such as
  * a Google Sheet, or the device it is opened on). docs/EMBEDDING.md explains each option.
  */
+function iframeCode(form, shareUrl) {
+  const title = String(form.title || "Form").replace(/"/g, "&quot;");
+  return `<iframe src="${shareUrl}" width="100%" height="900" style="border:0" title="${title}"></iframe>`;
+}
+
 export default function EmbedModal({ form, shareUrl, initialTab = "embed", onClose }) {
   const origin = window.location.origin;
   const [tab, setTab] = useState(initialTab);
@@ -58,6 +79,7 @@ export default function EmbedModal({ form, shareUrl, initialTab = "embed", onClo
   const [mode, setMode] = useState("guut");
   const [url, setUrl] = useState("");
   const [copied, setCopied] = useState(null);
+  const [platform, setPlatform] = useState(0);
   const [error, setError] = useState(null);
   const code = embedCode(kind, origin, form, shareUrl);
   const hasFiles = (form.fields || []).some((f) => f.type === "file");
@@ -103,25 +125,44 @@ export default function EmbedModal({ form, shareUrl, initialTab = "embed", onClo
 
         {tab === "embed" ? (
           <>
-            <p className="settings-hint">Paste one line into the other website where the form should appear. The form stays in step with your edits, and responses come here.</p>
-            <div className="embed-options" role="radiogroup" aria-label="How the form appears">
+            <div className="embed-kinds" role="radiogroup" aria-label="How the form appears">
               {EMBEDS.map(([k, t, d]) => (
-                <label key={k} className={`embed-option ${kind === k ? "on" : ""}`}>
+                <label key={k} className={`embed-kind ${kind === k ? "on" : ""}`}>
                   <input type="radio" name="embed-kind" checked={kind === k} onChange={() => setKind(k)} />
-                  <span><strong>{t}</strong><small>{d}</small></span>
+                  <strong>{t}</strong><small>{d}</small>
                 </label>
               ))}
             </div>
-            <textarea className="embed-code" readOnly rows={3} value={code} onFocus={(e) => e.target.select()} aria-label="Embed code" />
-            <div className="row-gap">
-              <button className="primary" onClick={() => copy("code", code)}>{copied === "code" ? "Copied" : "Copy code"}</button>
-              <a className="btn-link secondary" href={`${origin}/embed-preview.html?form=${form._id}&mode=${kind === "iframe" ? "inline" : kind}`} target="_blank" rel="noopener">Preview on a sample site</a>
-              {kind !== "iframe" && <span className="settings-hint">Own button instead? Add <code>data-guut-open="{form._id}"</code> to it and load embed.js once.</span>}
+            <div className="embed-cols">
+              <div className="embed-codecol">
+                <span className="embed-label">1. Copy the code</span>
+                <textarea className="embed-code" readOnly rows={3} value={code} onFocus={(e) => e.target.select()} aria-label="Embed code" />
+                <div className="row-gap">
+                  <button className="primary" onClick={() => copy("code", code)}>{copied === "code" ? "Copied" : "Copy code"}</button>
+                  <a className="btn-link" href={`${origin}/embed-preview.html?form=${form._id}&mode=${kind}`} target="_blank" rel="noopener">Preview on a sample site</a>
+                </div>
+                {(kind === "inline" || PLATFORMS[platform][2]) && (
+                  <details className="advanced embed-alt" open={!!PLATFORMS[platform][2]}>
+                    <summary>Site builder blocks scripts? Use the iframe version</summary>
+                    <p className="settings-hint">Same form at a fixed height, so it may scroll inside. Use it where scripts are not allowed (Wix, Google Sites, some email and intranet tools).</p>
+                    <textarea className="embed-code" readOnly rows={2} value={iframeCode(form, shareUrl)} onFocus={(e) => e.target.select()} aria-label="Iframe code" />
+                    <button className="secondary small" onClick={() => copy("iframe", iframeCode(form, shareUrl))}>{copied === "iframe" ? "Copied" : "Copy iframe code"}</button>
+                  </details>
+                )}
+              </div>
+              <div className="embed-howto">
+                <span className="embed-label">2. Paste it into the website</span>
+                <select value={platform} onChange={(e) => setPlatform(Number(e.target.value))} aria-label="Website builder">
+                  {PLATFORMS.map(([name], i) => <option key={name} value={i}>{name}</option>)}
+                </select>
+                <p>{PLATFORMS[platform][1]}</p>
+                <p className="settings-hint">The form updates on that site when you publish changes here, and responses arrive in Responses.</p>
+              </div>
             </div>
           </>
         ) : (
           <>
-            <p className="settings-hint">One self-contained file you can upload to any website, email or open offline. Choose where its responses go.</p>
+            <p className="settings-hint">One self-contained file. Choose where its responses go, download it, then put it wherever you need it.</p>
             <div className="embed-options" role="radiogroup" aria-label="Where responses go">
               {DELIVERY.map(([k, t, d]) => (
                 <label key={k} className={`embed-option ${mode === k ? "on" : ""}`}>
@@ -153,6 +194,10 @@ export default function EmbedModal({ form, shareUrl, initialTab = "embed", onClo
             {error && <p className="error" role="alert">{error}</p>}
             <div className="row-gap">
               <button className="primary" onClick={download} disabled={mode === "endpoint" && !validEndpoint(url)}>{copied === "html" ? "Downloaded" : "Download HTML file"}</button>
+            </div>
+            <div className="embed-howto">
+              <span className="embed-label">Then use the file</span>
+              <ol className="embed-steps">{HTML_STEPS.map(([t, d]) => <li key={t}><strong>{t}.</strong> {d}</li>)}</ol>
             </div>
           </>
         )}

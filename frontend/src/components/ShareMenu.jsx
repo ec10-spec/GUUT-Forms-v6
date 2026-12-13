@@ -89,7 +89,7 @@ export default function ShareMenu({ shareUrl, published, isPublic, listingStatus
           <div className={`share-row share-row-featured ${published ? "" : "disabled"}`} title={published ? "" : "Publish this form first"}>
             <div>
               <strong>Download as HTML file</strong>
-              <span>{published ? "One file anyone can open and fill in. Email it, upload it or add it to any website. Responses still come here." : "Publish the form first"}</span>
+              <span>{published ? <>One file anyone can open and fill in. Responses come here. <button type="button" className="link-quiet" onClick={(e) => { e.stopPropagation(); setOpen(false); setEmbedTab("html"); }}>More options</button></> : "Publish the form first"}</span>
             </div>
             <button type="button" className="primary small share-download-btn" disabled={!published} onClick={downloadStandalone}>
               {downloaded ? "Downloaded" : "Download"}
@@ -99,7 +99,7 @@ export default function ShareMenu({ shareUrl, published, isPublic, listingStatus
           <div className={`share-row ${published ? "" : "disabled"}`} onClick={() => { if (published) { setOpen(false); setEmbedTab("embed"); } }} title={published ? "" : "Publish this form first"}>
             <div>
               <strong>Embed on a website</strong>
-              <span>{published ? "Inline, pop-up or floating button, or an HTML file whose responses go to your own Sheet or device" : "Publish the form first"}</span>
+              <span>{published ? "Inline, pop-up or floating button, with setup steps for your site builder" : "Publish the form first"}</span>
             </div>
             {published && <span className="share-row-action">Get code</span>}
           </div>

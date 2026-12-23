@@ -160,3 +160,14 @@ test("analytics: filters, split and saved screen", () => {
   const v = sanitizeView({ palette: "x", cards: [{ id: "r", type: "pie", full: 1, split: "v", colors: [{ label: "5", color: "#ABCDEF" }, { label: "4", color: "red" }] }, { id: "r" }, { id: "gone" }, { id: "time", type: "bad" }] }, form);
   assert.deepEqual(v, { palette: "guut", cards: [{ id: "r", type: "pie", full: true, split: "v", colors: [{ label: "5", color: "#abcdef" }] }, { id: "time", type: null, full: false, split: null, colors: [] }] });
 });
+
+test("checkboxes from Google Forms and Typeform exports", () => {
+  const google = readSurvey(b64(["Timestamp,Uses,Role,Note", ...["Email, Phone", "Phone", "Email, Chat", "Chat", "Email", "Phone, Chat"].map((u, i) => `2026-03-0${i + 1},"${u}","${i % 2 ? "Sales, marketing" : "IT, security"}","Well, it was fine on day ${i}, thanks"`)].join("\n")), "g.csv");
+  const q = Object.fromEntries(google.questions.map((x) => [x.label, x]));
+  assert.equal(q.Uses.type, "checkbox"); assert.deepEqual(q.Uses.options, ["Chat", "Email", "Phone"]);
+  assert.equal(q.Role.type, "select"); assert.notEqual(q.Note.type, "checkbox");
+  assert.deepEqual(buildSurvey(google).rows[0].answers[q.Uses.key], ["Email", "Phone"]);
+  const type = readSurvey(b64(["#,Which do you use?,Email,Phone,Age,Submit Date (UTC)", "a,,Email,Phone,30,2026-03-01 10:00:00", "b,,Email,,41,2026-03-02 10:00:00"].join("\n")), "t.csv");
+  assert.deepEqual(type.questions.map((x) => [x.label, x.type]), [["Which do you use?", "checkbox"], ["Age", "number"]]);
+  assert.deepEqual(buildSurvey(type).rows.map((r) => r.answers.q1), [["Email", "Phone"], ["Email"]]);
+});

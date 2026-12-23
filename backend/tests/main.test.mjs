@@ -620,6 +620,10 @@ try {
   await api("PUT", `/forms/${af}`, { title: "Contract" }, ed.token);
   check("approved version goes live", (await api("POST", `/forms/${af}/publish`, {}, ed.token)).status === 200);
   check("live form can't be changed around the approver", (await api("PUT", `/forms/${af}`, { title: "Sneaky" }, ed.token)).body.code === "APPROVAL_REQUIRED");
+  const uf = (await api("POST", "/forms", form("Unshare"), ed.token)).body._id;
+  await api("POST", `/sharing/forms/${uf}/teams`, { teamId: tm, role: "editor" }, ed.token);
+  check("can't dodge approval by unsharing the team", (await api("DELETE", `/sharing/forms/${uf}/teams/${tm}`, undefined, ed.token)).body?.code === "APPROVAL_REQUIRED" && (await api("POST", `/forms/${uf}/publish`, {}, ed.token)).status === 403);
+  check("an admin can still unshare it", (await api("DELETE", `/sharing/forms/${uf}/teams/${tm}`, undefined, T)).status < 300);
   check("an approver can change it directly", (await api("PUT", `/forms/${af}`, { title: "Contract v2" }, av.token)).status === 200);
 
   suite("v15: e-signature");
@@ -697,7 +701,7 @@ try {
   check("session, sign-in and form are gone", (await api("GET", "/auth/me", undefined, nu.token)).status === 401 && (await api("POST", "/auth/login", { email: "new@one.co", password: pw })).status === 401 && (await api("GET", `/forms/${gf}`)).status === 404);
   check("the address can sign up again", (await account(api, { type: "individual", email: "new@one.co", password: pw })).status === 201);
   const left = await api("POST", "/auth/account/delete", { password: pw }, ed.token);
-  check("a member's forms move to an admin", left.status === 200 && left.body.transferred === 1 && (await api("GET", `/forms/${af}`, undefined, T)).body.myAccess === "owner", left.body);
+  check("a member's forms move to an admin", left.status === 200 && left.body.transferred === 2 && (await api("GET", `/forms/${af}`, undefined, T)).body.myAccess === "owner", left.body);
   check("the only admin can't just leave", (await api("POST", "/auth/account/delete", { password: pw }, T)).body.code === "SOLE_ADMIN");
   check("company delete needs its name", (await api("POST", "/company/delete", { name: "Nope", password: pw }, T)).status === 400);
   check("members can't delete the company", (await api("POST", "/company/delete", { name: "Fifteen Co", password: pw }, rv.token)).status === 403);

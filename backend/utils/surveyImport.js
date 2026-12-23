@@ -58,7 +58,20 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DATEISH = /^(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{2,4})(\b.*)?$/;
 const NUMBER = /^[-+]?\d+(\.\d+)?$/;
 const distinct = (vals) => { const m = new Map(); for (const v of vals) { const k = low(v); if (k && !m.has(k)) m.set(k, norm(v)); } return m; };
-const splitMulti = (v) => String(v).split(/\s*[;\n]\s*/).map(norm).filter(Boolean);
+const splitMulti = (v, comma = false) => String(v).split(comma ? /\s*[;,\n]\s*/ : /\s*[;\n]\s*/).map(norm).filter(Boolean);
+/**
+ * Google Sheets joins ticked boxes with ", ". That is only read as a list when the same pieces turn up in
+ * different combinations, so a single choice such as "Sales, marketing" stays whole.
+ */
+function commaList(vals) {
+  if (share(vals, (v) => v.includes(", ")) < 0.15) return null;
+  const whole = [...distinct(vals).values()];
+  const parts = distinct(whole.flatMap((v) => splitMulti(v, true)));
+  const seen = (p) => whole.filter((v) => splitMulti(v, true).some((x) => low(x) === p)).length;
+  const reused = [...parts.keys()].filter((p) => seen(p) > 1).length;
+  if (parts.size < 2 || parts.size > 30 || parts.size > whole.length || reused < parts.size / 2 || [...parts.values()].some((p) => p.length > 60)) return null;
+  return [...parts.values()].sort(byValue);
+}
 const share = (vals, test) => (vals.length ? vals.filter(test).length / vals.length : 0);
 const byValue = (a, b) => a.localeCompare(b, "en", { numeric: true });
 
@@ -69,9 +82,11 @@ export function guessType(vals) {
   if (vals.every((v) => NUMBER.test(v))) return { type: vals.every((v) => /^[1-5]$/.test(v)) ? "rating" : "number" };
   if (share(vals, (v) => DATEISH.test(v) && !!toDate(v)) >= 0.9) return { type: "date" };
   if (share(vals, (v) => v.includes(";")) >= 0.15) {
-    const parts = distinct(vals.flatMap(splitMulti));
+    const parts = distinct(vals.flatMap((v) => splitMulti(v)));
     if (parts.size <= 30 && parts.size < vals.length) return { type: "checkbox", options: [...parts.values()].sort(byValue) };
   }
+  const listed = commaList(vals);
+  if (listed) return { type: "checkbox", options: listed, comma: true };
   const d = distinct(vals);
   const longest = Math.max(...vals.map((v) => v.length));
   if (d.size <= 20 && longest <= 120 && vals.length >= 4 && d.size <= vals.length / 2) return { type: "select", options: [...d.values()].sort(byValue) };
@@ -92,6 +107,23 @@ export function readSurvey(base64, filename = "") {
   const column = (i) => rows.map((r) => r[i]).filter(Boolean);
   let when = -1;
   for (const w of WHEN) { const g = groups.find((x) => low(x.label) === w); if (g && column(g.cols[0].i).some((v) => toDate(v))) { when = g.cols[0].i; break; } }
+
+  // Typeform: one column per choice, headed by the choice itself and holding its text when ticked. Side by
+  // side, those columns are one question; an empty column just before them carries its wording.
+  if (groups.every((g) => g.cols.length === 1)) {
+    const ticked = (g) => { const v = column(g.cols[0].i); return g.named && v.length > 0 && v.every((x) => low(x) === low(g.label)); };
+    for (let i = 0; i < groups.length; i++) {
+      let n = i;
+      while (n < groups.length && ticked(groups[n])) n++;
+      if (n - i < 2) continue;
+      const before = groups[i - 1];
+      const titled = before?.named && !DROP.test(low(before.label)) && !WHEN.includes(low(before.label)) && !column(before.cols[0].i).length;
+      const run = groups.slice(i, n);
+      const merged = { label: titled ? before.label : "Choose all that apply", named: true, cols: run.map((g) => ({ i: g.cols[0].i, sub: g.label })) };
+      groups.splice(titled ? i - 1 : i, run.length + (titled ? 1 : 0), merged);
+      if (titled) i--;
+    }
+  }
 
   const questions = [];
   const add = (q) => questions.push({ key: `q${questions.length + 1}`, ...q });
@@ -134,9 +166,10 @@ export function buildSurvey(s, types = {}) {
     if (t === "skip") return null;
     if (q.split || !IMPORT_TYPES.includes(t) || t === q.type) return q;
     const vals = s.rows.map((r) => r[q.cols[0]]).filter(Boolean);
-    const options = t === "select" ? [...distinct(vals).values()] : t === "checkbox" ? [...distinct(vals.flatMap(splitMulti)).values()] : [];
+    const comma = t === "checkbox" && !vals.some((v) => v.includes(";"));
+    const options = t === "select" ? [...distinct(vals).values()] : t === "checkbox" ? [...distinct(vals.flatMap((v) => splitMulti(v, comma))).values()] : [];
     if (options.length > 200) throw httpError(400, `"${q.label}" has ${options.length} different answers, too many for a choice question. Use Text instead.`);
-    return { ...q, type: t, options: options.sort(byValue) };
+    return { ...q, type: t, comma, options: options.sort(byValue) };
   }).filter(Boolean);
   if (!used.length) throw httpError(400, "Keep at least one question.");
   const fields = used.map((q, order) => ({
@@ -153,7 +186,7 @@ export function buildSurvey(s, types = {}) {
       const f = fields[n];
       const key = new Map(f.options.map((o) => [low(o), o]));
       let v = r[q.cols[0]];
-      if (q.type === "checkbox") v = (q.split ? q.cols.map((i) => r[i]).filter(Boolean) : splitMulti(v)).map((x) => key.get(low(x)) ?? x);
+      if (q.type === "checkbox") v = (q.split ? q.cols.map((i) => r[i]).filter(Boolean) : splitMulti(v, q.comma)).map((x) => key.get(low(x)) ?? x);
       else if (q.type === "select") v = key.get(low(v)) ?? v;
       else if (q.type === "date" && v) v = toDate(v)?.toISOString().slice(0, 10) || v;
       else if (q.type === "number" && v) v = v.replace(/[,$\s]/g, "").replace(/%$/, "");

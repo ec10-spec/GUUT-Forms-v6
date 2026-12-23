@@ -293,6 +293,11 @@ router.put("/forms/:id/teams/:teamId", async (req, res) => {
 router.delete("/forms/:id/teams/:teamId", async (req, res) => {
   const idx = await loadIdx(req, req.params.id);
   assertManage(req, idx);
+  // Taking the form out of the team would also take away the approval it needs, so the owner can't do it alone.
+  const strict = mongoose.isValidObjectId(req.params.teamId) ? await Team.findById(req.params.teamId) : null;
+  if (strict?.requireApproval && hasApprover(strict) && !isAdminOf(req, idx.companyId) && strict.createdBy !== req.userId && roleIn(strict, req.userId) !== "approver") {
+    throw httpError(403, `${strict.name} requires approval, so only an approver or a company admin can stop sharing this form with it.`, { code: "APPROVAL_REQUIRED" });
+  }
   idx.teamShares = idx.teamShares.filter((s) => s.teamId !== req.params.teamId);
   if (["requested", "in_approval"].includes(idx.review?.status) && idx.review.teamId === req.params.teamId) idx.review = clearedReview(); // nobody left to review it
   await idx.save();

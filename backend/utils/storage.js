@@ -19,7 +19,7 @@ export const formSize = (f) => {
   const o = plain(f);
   return BSON.calculateObjectSize({ title: o.title || "", description: o.description || "", fields: o.fields || [], theme: o.theme || {} }) + 100;
 };
-export const submissionSize = (answers) => BSON.calculateObjectSize({ answers: answers || {} }) + 64;
+export const submissionSize = (answers, signers) => BSON.calculateObjectSize({ answers: answers || {}, ...(signers?.length ? { signers } : {}) }) + 64;
 
 export const fmtBytes = (n) => {
   if (n < 1024) return `${n} B`;
@@ -57,8 +57,8 @@ export async function recalculateStorage(company) {
     }
     if (ops.length) await tenant.Form.bulkWrite(ops);
     let batch = [];
-    for await (const s of tenant.Submission.find({ formId: { $in: chunk } }).select("answers sizeBytes").lean().cursor()) {
-      const size = submissionSize(s.answers);
+    for await (const s of tenant.Submission.find({ formId: { $in: chunk } }).select("answers signers sizeBytes").lean().cursor()) {
+      const size = submissionSize(s.answers, s.signers);
       total += size;
       if (s.sizeBytes !== size) batch.push({ updateOne: { filter: { _id: s._id }, update: { $set: { sizeBytes: size } } } });
       if (batch.length >= 500) { await tenant.Submission.bulkWrite(batch); batch = []; }

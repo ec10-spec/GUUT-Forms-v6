@@ -48,6 +48,8 @@ const UserSchema = new mongoose.Schema(
       requestedCompanyId: { type: mongoose.Schema.Types.ObjectId, ref: "Company", default: null },
       requestedAt: { type: Date, default: null },
     },
+    // false = just signed up and hasn't chosen how they will use GUUT Forms yet (alone, new team, join a company).
+    onboarded: { type: Boolean, default: true },
     // Email notification preferences (per user, apply to the forms they created).
     notifications: {
       // Company admins: told when someone in the company creates a form.
@@ -66,11 +68,15 @@ const UserSchema = new mongoose.Schema(
     },
     // Bring-your-own AI. Keys are encrypted at rest and never sent to the client.
     ai: {
-      provider: { type: String, enum: ["anthropic", "openai"], default: "anthropic" },
+      provider: { type: String, enum: ["anthropic", "openai", "gemini", "mistral"], default: "anthropic" },
       anthropicKeyEncrypted: { type: String, default: null },
       openaiKeyEncrypted: { type: String, default: null },
+      geminiKeyEncrypted: { type: String, default: null },
+      mistralKeyEncrypted: { type: String, default: null },
       anthropicModel: { type: String, default: "" },
       openaiModel: { type: String, default: "" },
+      geminiModel: { type: String, default: "" },
+      mistralModel: { type: String, default: "" },
     },
   },
   { timestamps: true }
@@ -96,10 +102,16 @@ UserSchema.set("toJSON", {
       hasOpenaiKey: !!ai.openaiKeyEncrypted,
       anthropicHint: hintOf(ai.anthropicKeyEncrypted || ret.settings?.aiApiKeyEncrypted),
       openaiHint: hintOf(ai.openaiKeyEncrypted),
+      hasGeminiKey: !!ai.geminiKeyEncrypted,
+      hasMistralKey: !!ai.mistralKeyEncrypted,
+      geminiHint: hintOf(ai.geminiKeyEncrypted),
+      mistralHint: hintOf(ai.mistralKeyEncrypted),
       anthropicModel: ai.anthropicModel || "",
       openaiModel: ai.openaiModel || "",
+      geminiModel: ai.geminiModel || "",
+      mistralModel: ai.mistralModel || "",
     };
-    ret.hasAiApiKey = ret.ai.provider === "openai" ? ret.ai.hasOpenaiKey : ret.ai.hasAnthropicKey;
+    ret.hasAiApiKey = { anthropic: ret.ai.hasAnthropicKey, openai: ret.ai.hasOpenaiKey, gemini: ret.ai.hasGeminiKey, mistral: ret.ai.hasMistralKey }[ret.ai.provider] || false;
     if (ret.settings) delete ret.settings.aiApiKeyEncrypted;
     delete ret.passwordHash;
     return ret;

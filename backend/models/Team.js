@@ -12,10 +12,12 @@ const TeamSchema = new mongoose.Schema(
     // true = created by an individual account: members can be anyone with an account (friends, a class,
     // a club). false = a business team, limited to that company's own people.
     open: { type: Boolean, default: false },
+    // true = a form shared with this team can only go live with an approver's sign-off (utils/approval.js).
+    requireApproval: { type: Boolean, default: false },
     members: {
-      // role: "member" or "reviewer". Reviewers are asked to review the team's forms before they go out
-      // (see routes/sharing.js, review). Their access to a form still comes from the form's team share.
-      type: [new mongoose.Schema({ userId: { type: String, required: true }, role: { type: String, enum: ["member", "reviewer"], default: "member" }, addedBy: { type: String, default: null }, addedAt: { type: Date, default: Date.now } }, { _id: false })],
+      // role: "member", "reviewer" or "approver". Reviewers are asked to review the team's forms before they go out
+      // (see routes/sharing.js, review); an approver gives the final sign-off. Their access to a form still comes from the form's team share.
+      type: [new mongoose.Schema({ userId: { type: String, required: true }, role: { type: String, enum: ["member", "reviewer", "approver"], default: "member" }, addedBy: { type: String, default: null }, addedAt: { type: Date, default: Date.now } }, { _id: false })],
       default: [],
     },
   },

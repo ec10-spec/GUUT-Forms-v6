@@ -8,6 +8,8 @@ export const platformApi = {
   adminOverview: () => request("/admin/overview"),
   adminCompanies: (type = "business", q = "") => request(`/admin/companies?type=${type}${q ? `&q=${encodeURIComponent(q)}` : ""}`),
   adminRecalcStorage: (id) => request(`/admin/companies/${id}/recalculate-storage`, { method: "POST" }),
+  adminDeletePreview: (id) => request(`/admin/companies/${id}/delete-preview`),
+  adminDeleteCompany: (id, payload) => request(`/admin/companies/${id}/delete`, json("POST", payload)),
   adminSetBilling: (id, payload) => request(`/admin/companies/${id}/billing`, json("PUT", payload)),
   adminCreateCompany: (payload) => request("/admin/companies", json("POST", payload)),
   adminRenameCompany: (id, name) => request(`/admin/companies/${id}`, json("PUT", { name })),

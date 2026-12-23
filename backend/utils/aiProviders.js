@@ -3,21 +3,21 @@ import { decrypt } from "./crypto.js";
 import { httpError } from "./http.js";
 import { creditOf, platformKeyConfigured } from "../middleware/tokenLimiter.js";
 
-// Bring-your-own-key AI. Each user picks Claude (Anthropic) or ChatGPT (OpenAI)
-// and stores their own key in Settings. Models can be overridden per user so a
-// new model name never needs a code change.
+// Bring-your-own-key AI. Each user picks Claude (Anthropic), ChatGPT (OpenAI), Gemini (Google) or
+// Mistral and stores their own key in Settings. Models can be overridden per user so a new model
+// name never needs a code change. keyError(key) returns a message for a key that can't be right.
 export const PROVIDERS = {
-  anthropic: { label: "Claude (Anthropic)", defaultModel: () => process.env.DEFAULT_ANTHROPIC_MODEL || "claude-sonnet-4-6" },
-  openai: { label: "ChatGPT (OpenAI)", defaultModel: () => process.env.DEFAULT_OPENAI_MODEL || "gpt-4o" },
+  anthropic: { label: "Claude (Anthropic)", defaultModel: () => process.env.DEFAULT_ANTHROPIC_MODEL || "claude-sonnet-4-6", keyError: (k) => (k.startsWith("sk-ant-") ? null : "Claude keys start with sk-ant-. Check that you copied the whole key.") },
+  openai: { label: "ChatGPT (OpenAI)", defaultModel: () => process.env.DEFAULT_OPENAI_MODEL || "gpt-4o", keyError: (k) => (k.startsWith("sk-") && !k.startsWith("sk-ant-") ? null : "OpenAI keys start with sk-. Check that you copied the whole key.") },
+  gemini: { label: "Gemini (Google)", defaultModel: () => process.env.DEFAULT_GEMINI_MODEL || "gemini-3.8-flash", keyError: (k) => (k.startsWith("sk-") ? "That is not a Gemini key. Create one in Google AI Studio and paste it here." : k.length < 20 ? "That key looks too short. Check that you copied the whole key." : null) },
+  mistral: { label: "Mistral", defaultModel: () => process.env.DEFAULT_MISTRAL_MODEL || "mistral-large-latest", keyError: (k) => (k.startsWith("sk-") || k.startsWith("AIza") ? "That is not a Mistral key. Create one in the Mistral console and paste it here." : k.length < 20 ? "That key looks too short. Check that you copied the whole key." : null) },
 };
+const keyOf = (user, provider) => user?.ai?.[`${provider}KeyEncrypted`] || (provider === "anthropic" ? user?.settings?.aiApiKeyEncrypted : null) || null;
 
 /** The calling user's active provider, decrypted key and model, or null if none saved. */
 export function resolveAiConfig(user) {
   const provider = PROVIDERS[user?.ai?.provider] ? user.ai.provider : "anthropic";
-  const enc =
-    provider === "anthropic"
-      ? user.ai?.anthropicKeyEncrypted || user.settings?.aiApiKeyEncrypted
-      : user.ai?.openaiKeyEncrypted;
+  const enc = keyOf(user, provider);
   if (!enc) return null;
   let apiKey;
   try {
@@ -25,7 +25,7 @@ export function resolveAiConfig(user) {
   } catch {
     return null; // e.g. ENCRYPTION_KEY changed: treat as "no key", never fall back to another
   }
-  const model = (provider === "anthropic" ? user.ai?.anthropicModel : user.ai?.openaiModel) || PROVIDERS[provider].defaultModel();
+  const model = user.ai?.[`${provider}Model`] || PROVIDERS[provider].defaultModel();
   return { provider, apiKey, model };
 }
 
@@ -84,10 +84,13 @@ async function callAnthropic({ apiKey, model, system, prompt, messages, attachme
   };
 }
 
-async function callOpenAI({ apiKey, model, system, prompt, messages, attachment, maxTokens, json }) {
+/** OpenAI and services that speak the same protocol (Mistral). */
+async function callOpenAI({ provider = "openai", apiKey, model, system, prompt, messages, attachment, maxTokens, json }) {
   const parts = [{ type: "text", text: prompt }];
   if (attachment?.base64) {
-    if (attachment.kind === "pdf") {
+    if (attachment.kind === "pdf" && provider === "mistral") {
+      throw httpError(400, "Mistral can't read PDF attachments here. Attach an image, Excel, CSV or text file, or switch provider in Settings, AI.", { code: "ATTACHMENT_UNSUPPORTED" });
+    } else if (attachment.kind === "pdf") {
       parts.unshift({ type: "file", file: { filename: attachment.filename || "document.pdf", file_data: `data:application/pdf;base64,${attachment.base64}` } });
     } else if (attachment.kind === "image" && IMAGE_TYPES.has(attachment.mediaType)) {
       parts.unshift({ type: "image_url", image_url: { url: `data:${attachment.mediaType};base64,${attachment.base64}` } });
@@ -97,35 +100,75 @@ async function callOpenAI({ apiKey, model, system, prompt, messages, attachment,
   }
   const body = {
     model,
-    max_completion_tokens: maxTokens,
+    [provider === "mistral" ? "max_tokens" : "max_completion_tokens"]: maxTokens,
     messages: [{ role: "system", content: system }, ...(messages?.length ? messages : [{ role: "user", content: parts }])],
   };
   if (json) body.response_format = { type: "json_object" };
-  const res = await fetch("https://api.openai.com/v1/chat/completions", {
+  const res = await fetch(provider === "mistral" ? "https://api.mistral.ai/v1/chat/completions" : "https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(90_000),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw providerError("openai", res.status, data);
+  if (!res.ok) throw providerError(provider, res.status, data);
   const choice = data.choices?.[0];
+  const content = choice?.message?.content;
   return {
-    text: choice?.message?.content || "",
+    text: (Array.isArray(content) ? content.map((p) => p.text || "").join("") : content) || "",
     inputTokens: data.usage?.prompt_tokens || 0,
     outputTokens: data.usage?.completion_tokens || 0,
     truncated: choice?.finish_reason === "length",
   };
 }
 
+// Gemini counts its own "thinking" as output, so it gets extra room; otherwise short answers come back empty.
+const GEMINI_THINKING_ROOM = 2048;
+async function callGemini({ apiKey, model, system, prompt, messages, attachment, maxTokens, json }) {
+  const parts = [{ text: prompt }];
+  if (attachment?.base64) {
+    if (attachment.kind === "pdf") parts.unshift({ inlineData: { mimeType: "application/pdf", data: attachment.base64 } });
+    else if (attachment.kind === "image" && IMAGE_TYPES.has(attachment.mediaType)) parts.unshift({ inlineData: { mimeType: attachment.mediaType, data: attachment.base64 } });
+    else if (["spreadsheet", "text"].includes(attachment.kind)) parts.unshift({ text: attachmentText(attachment) });
+  }
+  const contents = messages?.length
+    ? messages.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }))
+    : [{ role: "user", parts }];
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model.replace(/^models\//, ""))}:generateContent`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: system }] }, contents,
+      generationConfig: { maxOutputTokens: maxTokens + GEMINI_THINKING_ROOM, ...(json ? { responseMimeType: "application/json" } : {}) },
+    }),
+    signal: AbortSignal.timeout(90_000),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    // Gemini answers a bad key with 400, not 401.
+    if (res.status === 400 && /api key/i.test(data?.error?.message || "")) throw providerError("gemini", 401, data);
+    throw providerError("gemini", res.status, data);
+  }
+  const c = data.candidates?.[0];
+  const u = data.usageMetadata || {};
+  return {
+    text: (c?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || "").join(""),
+    inputTokens: u.promptTokenCount || 0,
+    outputTokens: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0),
+    truncated: c?.finishReason === "MAX_TOKENS",
+  };
+}
+
 /**
- * One call, either provider, same result shape: { text, inputTokens, outputTokens, truncated }.
+ * One call, any provider, same result shape: { text, inputTokens, outputTokens, truncated }.
  * Pass `messages` ([{role, content}]) for a multi-turn chat, `prompt` for a single turn.
  * json defaults to true (form generation); chat passes false for free-text replies.
  */
 export async function runModel({ provider, json = true, ...rest }) {
   try {
-    return await (provider === "openai" ? callOpenAI({ ...rest, json }) : callAnthropic(rest));
+    return await (provider === "openai" || provider === "mistral" ? callOpenAI({ ...rest, provider, json })
+      : provider === "gemini" ? callGemini({ ...rest, json })
+      : callAnthropic(rest));
   } catch (err) {
     if (err.status) throw err; // already a friendly provider error
     const timedOut = err.name === "TimeoutError" || err.name === "AbortError";

@@ -7,6 +7,7 @@ import { tenantForCompanyId } from "../middleware/auth.js";
 import { sendMail, renderEmail, mailEnabled, appUrl } from "./mailer.js";
 import { logger } from "./logger.js";
 import { background } from "./background.js";
+import { signToken } from "./signing.js";
 
 // Every function here is best-effort and NEVER throws: a notification problem
 // must not break form creation, submissions or sharing. Emails carry counts and
@@ -253,21 +254,66 @@ export const notifyListingDecision = safe(async ({ user, title, approved }) => {
   await sendMail({ to: user.email, subject: approved ? `"${title}" is now public` : `Public listing declined: "${title}"`, text, html });
 });
 
-/** An editor asked a team's reviewers to review a form: tell each reviewer (not the requester). */
-export const notifyReviewRequest = safe(async ({ idx, team, requester }) => {
+const signFooter = "You received this because someone named you as a signer. If you don't recognise it, you can ignore this email.";
+/** It is this signer's turn: send their private link. Resolves to true when the email went out. */
+export const inviteSigner = safe(async ({ idx, sub, i, reminder = false }) => {
+  const s = sub.signers?.[i];
+  if (!mailEnabled() || !s) return false;
+  const owner = mongoose.isValidObjectId(idx.ownerId) ? await User.findById(idx.ownerId).select("name") : null;
+  const title = sub.document?.title || "a form";
+  const { text, html } = renderEmail({
+    heading: reminder ? "Reminder: your signature is needed" : "Your signature is needed",
+    lines: [`${owner?.name || "Someone using GUUT Forms"} asked you to sign "${title}" as ${s.label}.`, "Open the link to read it and sign. The link is private to you, so please don't forward it."],
+    cta: "Read and sign", url: `${appUrl()}/#/sign?token=${signToken(idx._id, sub._id, i, s.email)}`, footer: signFooter,
+  });
+  const r = await sendMail({ to: s.email, subject: `${reminder ? "Reminder: please sign" : "Please sign"} "${title}"`, text, html });
+  if (!r.sent) return false;
+  const tenant = await tenantForCompanyId(idx.companyId);
+  await tenant.Submission.updateOne({ _id: sub._id }, { $set: { [`signers.${i}.sentAt`]: new Date() } });
+  return true;
+});
+
+/** Everyone signed, or someone declined: tell the form's owner, and give signers their copy when complete. */
+export const notifySigningDone = safe(async ({ idx, sub }) => {
   if (!mailEnabled()) return;
-  const ids = team.members.filter((m) => m.role === "reviewer" && m.userId !== String(requester._id)).map((m) => m.userId).filter((x) => mongoose.isValidObjectId(x));
+  const title = sub.document?.title || "a form";
+  const complete = sub.signStatus === "completed";
+  const owner = mongoose.isValidObjectId(idx.ownerId) ? await User.findById(idx.ownerId).select("email active") : null;
+  if (owner?.active) {
+    const who = sub.signers.find((s) => s.status === "declined")?.label;
+    const { text, html } = renderEmail({
+      heading: complete ? "Everyone has signed" : "A signer declined",
+      lines: [complete ? `All signatures on a response to "${title}" are in. The signed PDF is in the form's Responses tab.` : `${who} declined to sign a response to "${title}". Open the form's Responses tab for the details.`],
+      cta: "Open form", url: link(idx._id),
+    });
+    await sendMail({ to: owner.email, subject: complete ? `Signed by everyone: "${title}"` : `Signature declined: "${title}"`, text, html });
+  }
+  if (!complete) return;
+  for (const [i, s] of sub.signers.entries()) {
+    const { text, html } = renderEmail({
+      heading: "Everyone has signed", lines: [`All signatures on "${title}" are in. You can download a signed copy from the same private link.`],
+      cta: "Get the signed copy", url: `${appUrl()}/#/sign?token=${signToken(idx._id, sub._id, i, s.email)}`, footer: signFooter,
+    });
+    await sendMail({ to: s.email, subject: `Signed copy ready: "${title}"`, text, html });
+  }
+});
+
+/** An editor asked a team's reviewers to review a form: tell each reviewer (not the requester). */
+// role: who is asked now, "reviewer" or "approver" (approvers are asked once the reviewers are done).
+export const notifyReviewRequest = safe(async ({ idx, team, requester, role = "reviewer" }) => {
+  if (!mailEnabled()) return;
+  const ids = team.members.filter((m) => m.role === role && m.userId !== String(requester._id)).map((m) => m.userId).filter((x) => mongoose.isValidObjectId(x));
   const people = await User.find({ _id: { $in: ids }, active: true }).select("email");
   if (!people.length) return;
   const title = (await titleOf(idx)) || "a form";
   const who = requester.name || requester.email;
   for (const p of people) {
     const { text, html } = renderEmail({
-      heading: "A form is waiting for your review",
-      lines: [`${who} asked the ${team.name} reviewers to review "${title}".`, "Open the form to approve it or ask for changes."],
-      cta: "Review the form", url: link(idx._id),
+      heading: role === "approver" ? "A form is waiting for your approval" : "A form is waiting for your review",
+      lines: [`${who} asked the ${team.name} ${role}s to ${role === "approver" ? "approve" : "review"} "${title}".`, "Open the form to approve it or ask for changes."],
+      cta: role === "approver" ? "Open the form" : "Review the form", url: link(idx._id),
     });
-    await sendMail({ to: p.email, subject: `Review requested: "${title}"`, text, html });
+    await sendMail({ to: p.email, subject: `${role === "approver" ? "Approval" : "Review"} requested: "${title}"`, text, html });
   }
 });
 

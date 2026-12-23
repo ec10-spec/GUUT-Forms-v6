@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
+import ImportSurveyModal from "./ImportSurveyModal.jsx";
 import TemplateGallery from "./TemplateGallery.jsx";
 import AiSuggestions from "./AiSuggestions.jsx";
 import TeamAccess from "./TeamAccess.jsx";
@@ -49,6 +50,7 @@ export default function Home({ user, onOpenDraft, onOpenForm }) {
   const [suggested, setSuggested] = useState(null);
   const [galleryOpen, setGalleryOpen] = useState(() => ss.take("guut_open_templates") === "1");
 
+  const [importOpen, setImportOpen] = useState(false);
   const [forms, setForms] = useState([]);
   const [q, setQ] = useState("");
   const [loadingForms, setLoadingForms] = useState(true);
@@ -146,6 +148,14 @@ export default function Home({ user, onOpenDraft, onOpenForm }) {
     if (tab) ss.set(`guut_tab_${f._id}`, tab);
     onOpenForm(f);
   }
+  // Imported survey: go straight to its charts.
+  function imported({ form }) {
+    setImportOpen(false);
+    ss.set(`guut_tab_${form._id}`, "analytics");
+    markSeen(form._id, 0);
+    onOpenForm(form);
+  }
+  const importModal = importOpen && <ImportSurveyModal onClose={() => setImportOpen(false)} onDone={imported} />;
   async function remove(f) {
     setMenuFor(null);
     if (!confirm(`Delete "${f.title}" and all of its responses? This can't be undone.`)) return;
@@ -235,10 +245,11 @@ export default function Home({ user, onOpenDraft, onOpenForm }) {
               <button className="link-btn" onClick={() => setGalleryOpen(true)}>See all templates</button>
             </div>
             {templateGrid(6)}
-            <p className="start-blank">or <button className="link-btn" onClick={blank}>start with a blank form</button></p>
+            <p className="start-blank">or <button className="link-btn" onClick={blank}>start with a blank form</button> or <button className="link-btn" onClick={() => setImportOpen(true)}>import a survey</button> from SurveyMonkey, Google Forms or Typeform</p>
           </div>
         </section>
-        {galleryOpen && <TemplateGallery onClose={() => setGalleryOpen(false)} onPick={(d) => { setGalleryOpen(false); onOpenDraft(d); }} />}
+      {importModal}
+      {galleryOpen && <TemplateGallery onClose={() => setGalleryOpen(false)} onPick={(d) => { setGalleryOpen(false); onOpenDraft(d); }} />}
       </div>
     );
   }
@@ -258,6 +269,7 @@ export default function Home({ user, onOpenDraft, onOpenForm }) {
             />
             <kbd aria-hidden="true">/</kbd>
           </span>
+          <button className="secondary" onClick={() => setImportOpen(true)}>Import survey</button>
           <button className="secondary" onClick={() => setGalleryOpen(true)}>Templates</button>
         </div>
       </div>
@@ -284,7 +296,7 @@ export default function Home({ user, onOpenDraft, onOpenForm }) {
               return (
                 <div key={f._id} className="form-card" onClick={() => open(f)} tabIndex={0} role="link" aria-label={`Open ${f.title}`} onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && open(f)}>
                   <div className="card-top">
-                    <span className={`status-pill ${live ? "published" : "draft"}`}>{live ? "Live" : "Draft"}</span>
+                    <span className={`status-pill ${live ? (f.accepting === false ? "closed" : "published") : "draft"}`}>{live ? (f.accepting === false ? "Closed" : "Live") : "Draft"}</span>
                     {f.isPublic && live && <span className="status-pill public">On Explore</span>}
                     <span className="card-menu" onClick={(e) => e.stopPropagation()}>
                       <button className="icon-btn" aria-label={`Actions for ${f.title}`} aria-haspopup="menu" aria-expanded={menuFor === f._id} onClick={() => setMenuFor(menuFor === f._id ? null : f._id)}>
@@ -333,6 +345,7 @@ export default function Home({ user, onOpenDraft, onOpenForm }) {
         </div>
         {templateGrid(3)}
       </section>
+      {importModal}
       {galleryOpen && <TemplateGallery onClose={() => setGalleryOpen(false)} onPick={(d) => { setGalleryOpen(false); onOpenDraft(d); }} />}
     </div>
   );

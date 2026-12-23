@@ -1,9 +1,12 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
-import { FIELD_TYPES, newField, validateForm, validateTheme } from "./fields.js";
+import React, { Suspense, lazy, useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { FIELD_TYPES, newField, validateForm, validateTheme, validateSigners } from "./fields.js";
+import AvailabilityMenu from "./AvailabilityMenu.jsx";
+import SignersEditor from "./SignersEditor.jsx";
 import FieldEditor from "./FieldEditor.jsx";
 import FormRenderer from "./FormRenderer.jsx";
 import SharePeopleModal from "./SharePeopleModal.jsx";
 import SubmissionsView from "./SubmissionsView.jsx";
+import ErrorBoundary from "./ErrorBoundary.jsx";
 import ShareMenu from "./ShareMenu.jsx";
 import DesignPanel from "./DesignPanel.jsx";
 import ReviewChip from "./ReviewBar.jsx";
@@ -11,6 +14,9 @@ import ShareSheet from "./ShareSheet.jsx";
 import { askGuutAi } from "../lib/guutAi.js";
 import { api } from "../api.js";
 import { setLeaveGuard } from "../lib/navGuard.js";
+
+// Loaded only when someone opens the Analytics tab.
+const AnalyticsView = lazy(() => import("./AnalyticsView.jsx"));
 
 // One line under each question type in the "+ Add question" menu.
 const TYPE_HINTS = {
@@ -23,6 +29,7 @@ const TYPE_HINTS = {
   select: "Pick exactly one option",
   rating: "A score from 1 to 5 stars",
   file: "An image, PDF or document",
+  signature: "An e-signature, drawn or typed",
 };
 
 const DEFAULT_THEME = { primaryColor: "#001549", backgroundColor: "#f6f7fb", headerImage: null };
@@ -35,7 +42,7 @@ const ls = {
   get: (k) => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch { return null; } },
   set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } },
 };
-const snapshotOf = ({ title, description, fields, theme }) => JSON.stringify({ title, description: description || "", fields, theme });
+const snapshotOf = ({ title, description, fields, theme, signers }) => JSON.stringify({ title, description: description || "", fields, theme, signers: signers || [] });
 const sortFields = (fs) => [...(fs || [])].sort((a, b) => a.order - b.order);
 
 /** A textarea that grows with its text instead of scrolling. */
@@ -51,7 +58,7 @@ function AutoGrow(props) {
 }
 
 /**
- * Single-page workspace for one form: Build / Design / Preview / Responses tabs
+ * Single-page workspace for one form: Build / Design / Preview / Responses / Analytics tabs
  * live here so nothing requires leaving the page. Handles create, edit, publish,
  * theming, the public-repository toggle, and the persistent Share menu.
  * Unsaved changes are tracked: leaving asks first, drafts autosave (a new form is created as soon as it has a
@@ -63,13 +70,15 @@ export default function FormBuilder({ draft, formId, onSaved }) {
   const [tab, setTab] = useState(() => {
     const t = formId ? ss.get(`guut_tab_${formId}`) : null;
     if (t) ss.set(`guut_tab_${formId}`, null);
-    return t === "responses" ? "responses" : "build";
+    return ["responses", "analytics"].includes(t) ? t : "build";
   });
   const [visited, setVisited] = useState(() => ({ build: true, [tab]: true }));
   const [title, setTitle] = useState(draft.title);
   const [description, setDescription] = useState(draft.description || "");
   const [fields, setFields] = useState(sortFields(draft.fields));
   const [theme, setTheme] = useState({ ...DEFAULT_THEME, ...(draft.theme || {}) });
+  const [signers, setSigners] = useState(draft.signers || []);
+  const [availability, setAvailability] = useState(draft.availability || null);
   const [isPublic, setIsPublic] = useState(!!draft.isPublic);
   const [listing, setListing] = useState(draft.listingStatus || "none");
   const [selectedId, setSelectedId] = useState(() => {
@@ -101,9 +110,9 @@ export default function FormBuilder({ draft, formId, onSaved }) {
   const canManage = access === "owner" || access === "admin";
   const id = savedForm?._id || formId || null;
 
-  const snap = snapshotOf({ title, description, fields, theme });
+  const snap = snapshotOf({ title, description, fields, theme, signers });
   const dirty = !readOnly && (savedSnap === null ? fields.length > 0 || title !== draft.title || description !== (draft.description || "") : snap !== savedSnap);
-  const clientErrors = useMemo(() => [...validateForm(title, fields), ...validateTheme(theme)], [title, fields, theme]);
+  const clientErrors = useMemo(() => [...validateForm(title, fields), ...validateSigners(signers, fields), ...validateTheme(theme)], [title, fields, theme, signers]);
 
   useEffect(() => { if (formId) ss.set(`guut_flash_${formId}`, null); }, [formId]);
   useEffect(() => { ss.set(`guut_sel_${id || "new"}`, selectedId); }, [selectedId, id]);
@@ -261,7 +270,7 @@ export default function FormBuilder({ draft, formId, onSaved }) {
 
   function buildPayload(overrides = {}) {
     return {
-      title, description, fields, theme, isPublic,
+      title, description, fields, theme, signers, isPublic,
       source: draft.source === "ai_generated" ? "ai_generated_edited" : draft.source,
       generationPrompt: draft.generationPrompt || null,
       ...overrides,
@@ -348,7 +357,7 @@ export default function FormBuilder({ draft, formId, onSaved }) {
     if (!savedSnap || !confirm("Discard your changes and go back to the live version?")) return;
     try {
       const b = JSON.parse(savedSnap);
-      setTitle(b.title); setDescription(b.description || ""); setFields(sortFields(b.fields)); setTheme({ ...DEFAULT_THEME, ...b.theme });
+      setTitle(b.title); setDescription(b.description || ""); setFields(sortFields(b.fields)); setTheme({ ...DEFAULT_THEME, ...b.theme }); setSigners(b.signers || []);
     } catch { /* keep what is on screen */ }
     if (backupKey) ls.set(backupKey, null);
   }
@@ -356,7 +365,7 @@ export default function FormBuilder({ draft, formId, onSaved }) {
   function restoreBackup() {
     try {
       const b = JSON.parse(backup.snap);
-      setTitle(b.title); setDescription(b.description); setFields(sortFields(b.fields)); setTheme({ ...DEFAULT_THEME, ...b.theme });
+      setTitle(b.title); setDescription(b.description); setFields(sortFields(b.fields)); setTheme({ ...DEFAULT_THEME, ...b.theme }); setSigners(b.signers || []);
     } catch { /* corrupt backup */ }
     setBackup(null);
   }
@@ -376,6 +385,15 @@ export default function FormBuilder({ draft, formId, onSaved }) {
       setServerError(err.message);
       setIsPublic(!next);
     }
+  }
+
+  // Back to a draft: the link stops working, responses stay. Unpublished edits on screen are kept.
+  async function takeOffline() {
+    const saved = await api.unpublishForm(savedForm._id);
+    setSavedForm(saved);
+    setIsPublic(false);
+    setListing("none");
+    onSaved?.(saved);
   }
 
   // Header image uploads are saved on the server straight away.
@@ -442,9 +460,14 @@ export default function FormBuilder({ draft, formId, onSaved }) {
           <button role="tab" aria-selected={tab === "responses"} className={tab === "responses" ? "active" : ""} onClick={() => go("responses")} disabled={!savedForm} title={!savedForm ? "Add a question first: the form saves itself" : ""}>
             Responses
           </button>
+          <button role="tab" aria-selected={tab === "analytics"} className={tab === "analytics" ? "active" : ""} onClick={() => go("analytics")} disabled={!savedForm} title={!savedForm ? "Add a question first: the form saves itself" : ""}>
+            Analytics
+          </button>
         </div>
         <div className="form-status">
-          <span className={`status-pill ${live ? "published" : "draft"}`}>{live ? "Live" : "Draft"}</span>
+          {live
+            ? <AvailabilityMenu formId={savedForm._id} value={availability} onChange={setAvailability} onUnpublish={takeOffline} readOnly={readOnly} />
+            : <span className="status-pill draft">Draft</span>}
           {live && isPublic && <span className="status-pill public">On Explore</span>}
           {savedForm?._id && <ReviewChip key={`review-${shareOpen}`} formId={savedForm._id} dirty={dirty} updatedAt={savedForm.updatedAt} />}
           {status ? <span className="status-toast">{status}</span> : saveState && <span className={`save-state ${dirty ? "dirty" : ""}`} aria-live="polite">{saveState}</span>}
@@ -532,6 +555,7 @@ export default function FormBuilder({ draft, formId, onSaved }) {
                       {f.type === "select" && <select disabled aria-label={f.label}>{f.options.map((o) => <option key={o}>{o}</option>)}</select>}
                       {f.type === "rating" && <div className="rating-group" aria-label="Rating from 1 to 5">{[1, 2, 3, 4, 5].map((n) => <span key={n} className="rating-star" aria-hidden="true">★</span>)}</div>}
                       {f.type === "file" && <span className="file-button disabled">Choose a file</span>}
+                      {f.type === "signature" && <span className="sig-preview">Signature</span>}
                       {f.showIf?.fieldId && <span className="logic-badge">Shown only if a condition is met</span>}
                     </div>
                     {!readOnly && (
@@ -560,6 +584,7 @@ export default function FormBuilder({ draft, formId, onSaved }) {
                 )}
               </div>
             )}
+            {(fields.length > 0 || signers.length > 0) && <SignersEditor signers={signers} onChange={setSigners} fields={fields} />}
           </div>
 
           {selected && !narrow && (
@@ -580,13 +605,18 @@ export default function FormBuilder({ draft, formId, onSaved }) {
 
       {tab === "preview" && (
         <div className="preview-tab">
-          <FormRenderer form={{ _id: savedForm?._id || "preview", title, description, fields, theme }} previewOnly={!savedForm} />
+          <FormRenderer form={{ _id: savedForm?._id || "preview", title, description, fields, theme, signerLabels: signers.map((s) => s.label).filter(Boolean) }} previewOnly={!savedForm} />
         </div>
       )}
 
       {/* Stays mounted once opened, so the AI chat and filters survive switching tabs. */}
       {savedForm && visited.responses && (
         <div hidden={tab !== "responses"}><SubmissionsView form={savedForm} /></div>
+      )}
+
+      {/* Opened fresh each time, so new responses are always counted. */}
+      {savedForm && tab === "analytics" && (
+        <ErrorBoundary variant="inline" area="analytics" title="The analytics didn't load."><Suspense fallback={<p className="empty-hint">Loading...</p>}><AnalyticsView form={savedForm} /></Suspense></ErrorBoundary>
       )}
 
       {shareOpen && savedForm && <SharePeopleModal form={savedForm} onClose={() => setShareOpen(false)} />}

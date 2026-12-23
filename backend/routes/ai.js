@@ -22,7 +22,7 @@ no markdown fences:
   "fields": [
     {
       "id": string,          // short unique slug, e.g. "full_name"
-      "type": "text" | "textarea" | "number" | "email" | "date" | "checkbox" | "select" | "file" | "rating",
+      "type": "text" | "textarea" | "number" | "email" | "date" | "checkbox" | "select" | "file" | "rating" | "signature",
       "label": string,
       "placeholder": string, // "" if not applicable
       "required": boolean,
@@ -40,7 +40,8 @@ Otherwise set "showIf" to null. Only choice, rating, number and date questions c
 
 "checkbox" is a multi-select group (use it for "choose all that apply").
 "select" is a single choice. "rating" is a fixed 1-5 scale, options can stay
-empty. Suggest 4-8 fields unless the prompt clearly asks for more or fewer.`;
+empty. "signature" is an e-signature box: use it only when the person asks for
+a signature, consent sign-off or agreement. Suggest 4-8 fields unless the prompt clearly asks for more or fewer.`;
 
 const noKey = (provider) =>
   httpError(400, `No ${PROVIDERS[provider]?.label || "AI"} API key saved. Add one in Settings → AI to use AI form generation.`, { code: "NO_API_KEY" });
@@ -98,7 +99,7 @@ router.post("/generate-form", requireAuth, tokenLimiter, async (req, res) => {
  * conditions that point at an EARLIER question of a type that can drive logic (anything else is dropped).
  */
 export function cleanDraftFields(input) {
-  const TYPES = new Set(["text", "textarea", "number", "email", "date", "checkbox", "select", "file", "rating"]);
+  const TYPES = new Set(["text", "textarea", "number", "email", "date", "checkbox", "select", "file", "rating", "signature"]);
   const seen = new Set();
   const out = [];
   for (const [i, f] of (Array.isArray(input) ? input : []).slice(0, 60).entries()) {
@@ -127,8 +128,6 @@ export function cleanDraftFields(input) {
   return out;
 }
 
-const KEY_FORMAT = { anthropic: /^sk-ant-[\w-]{10,}$/, openai: /^sk-[\w-]{10,}$/ };
-
 // POST /api/ai/test: a tiny call to confirm a key + model work.
 // With { provider, apiKey, model } in the body it tests that key WITHOUT saving it; otherwise the saved one.
 router.post("/test", requireAuth, async (req, res) => {
@@ -136,9 +135,8 @@ router.post("/test", requireAuth, async (req, res) => {
   if (typeof apiKey === "string" && apiKey.trim()) {
     const provider = PROVIDERS[p] ? p : "anthropic";
     const key = apiKey.trim();
-    if (!KEY_FORMAT[provider].test(key) || (provider === "openai" && key.startsWith("sk-ant-"))) {
-      throw httpError(400, provider === "anthropic" ? "Claude keys start with sk-ant-. Check that you copied the whole key." : "OpenAI keys start with sk-. Check that you copied the whole key.", { code: "BAD_KEY_FORMAT" });
-    }
+    const bad = !/^[\w.-]{14,400}$/.test(key) ? "That doesn't look like a valid API key." : PROVIDERS[provider].keyError(key);
+    if (bad) throw httpError(400, bad, { code: "BAD_KEY_FORMAT" });
     const m = typeof model === "string" && /^[\w.:/-]{1,80}$/.test(model.trim()) ? model.trim() : PROVIDERS[provider].defaultModel();
     const r = await runModel({ provider, apiKey: key, model: m, system: "Reply with the single word: ok", prompt: "ping", maxTokens: 16 });
     await recordTokenUsage({ userId: req.userId, provider, model: m, promptTokens: r.inputTokens, completionTokens: r.outputTokens, endpoint: "ai_test", viaPlatform: false });

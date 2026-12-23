@@ -8,7 +8,8 @@
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",
-    "test": "node tests/main.test.mjs",
+    "test": "node --test tests/unit.test.mjs && node tests/main.test.mjs",
+    "test:unit": "node --test tests/unit.test.mjs",
     "test:report": "node tests/report.mjs",
     "email:test": "node scripts/email-test.mjs",
     "predeploy": "npm test",

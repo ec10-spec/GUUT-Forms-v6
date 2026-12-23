@@ -2,9 +2,9 @@ import React, { useRef, useState } from "react";
 import { api } from "../api.js";
 
 // The file travels as base64 inside JSON (about 4/3 larger), and Vercel caps request bodies at 4.5 MB.
-const MAX_BYTES = 3 * 1024 * 1024;
+export const MAX_BYTES = 3 * 1024 * 1024;
 
-function toBase64(file) {
+export function toBase64(file) {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(String(r.result).split(",")[1] || "");

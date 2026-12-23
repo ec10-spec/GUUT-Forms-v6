@@ -15,6 +15,8 @@ import PendingApproval from "./components/PendingApproval.jsx";
 import VerifyEmail from "./components/VerifyEmail.jsx";
 import TeamsPage from "./components/TeamsPage.jsx";
 import PublicBar from "./components/PublicBar.jsx";
+import SignPage from "./components/SignPage.jsx";
+import WelcomeChoice from "./components/WelcomeChoice.jsx";
 import PricingPage from "./components/PricingPage.jsx";
 import ApprovalsPage from "./components/ApprovalsPage.jsx";
 import ResetPassword from "./components/ResetPassword.jsx";
@@ -25,7 +27,7 @@ import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import { openReport } from "./components/ReportWidget.jsx";
 import { SAMPLE_FORM } from "./lib/sampleForm.js";
 import { track } from "./lib/funnel.js";
-import { api, getUser, getToken, saveUser, saveSession, clearSession } from "./api.js";
+import { api, assetUrl, getUser, getToken, saveUser, saveSession, clearSession } from "./api.js";
 import { confirmLeave } from "./lib/navGuard.js";
 
 // True when this page runs inside another website's frame. EMBEDDED: framed by embed.js (?embed=1).
@@ -55,6 +57,8 @@ function parseHash(hash) {
   if (h.startsWith("/oauth?")) return { name: "oauth", params: Object.fromEntries(new URLSearchParams(h.slice(7))) };
   const joinMatch = h.match(/^\/join\/([A-Za-z0-9-]{4,24})$/);
   if (joinMatch) return { name: "join", code: joinMatch[1] };
+  const signMatch = h.match(/^\/sign\?token=([A-Za-z0-9._-]+)$/);
+  if (signMatch) return { name: "sign", token: signMatch[1] };
   if (h === "/new") return { name: "new" };
   const resetMatch = h.match(/^\/reset\?token=([A-Za-z0-9_-]+)$/);
   if (resetMatch) return { name: "reset", token: resetMatch[1] };
@@ -221,6 +225,19 @@ function PublicFormPage({ id, user, onSaveTemplate }) {
 
   if (error) return <FormNotFound message={error} />;
   if (!form) return <div className="public-page"><p className="public-loading">Loading...</p></div>;
+  if (form.accepting === false) {
+    return (
+      <div className={`public-page ${EMBEDDED ? "embedded" : ""}`} style={{ background: form.theme?.backgroundColor || "#f6f7fb" }}>
+        <div className="app-shell public-form-shell">
+          <div className="form-renderer form-light thank-you">
+            {form.theme?.headerImage && <img className="form-header-image" src={assetUrl(form.theme.headerImage)} alt="" />}
+            <h1>{form.title}</h1>
+            <p className="form-desc">{form.closedMessage}</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
   // The owner's background covers the whole page, not just a band around the card.
   return (
     <div className={`public-page ${EMBEDDED ? "embedded" : ""}`} style={{ background: form.theme?.backgroundColor || "#f6f7fb" }}>
@@ -328,7 +345,7 @@ export default function App() {
 
   // Apply the account's theme preference (or the OS default pre-login). Public forms always render in the
   // owner's (light) design, whatever the respondent's device prefers.
-  const isPublicForm = route.name === "public";
+  const isPublicForm = route.name === "public" || route.name === "sign";
   useEffect(() => {
     if (isPublicForm) { document.documentElement.dataset.theme = "light"; return; }
     applyThemeToDocument(user?.settings?.theme || "system");
@@ -419,6 +436,7 @@ export default function App() {
 
   // Public form fill opens standalone (no app chrome).
   if (route.name === "example") return <ExampleFormPage onStart={() => navigate(user ? "/" : "/signup")} />;
+  if (route.name === "sign") return <SignPage key={route.token} token={route.token} />;
   if (route.name === "public") {
     return (
       <PublicFormPage
@@ -500,7 +518,9 @@ export default function App() {
           <PendingApproval user={user} onUser={setUser} onLogout={logout} />
         ) : (
           <>
-            {route.name === "home" && (
+            {route.name === "home" && user.onboarded === false && user.company?.type === "individual" ? (
+              <WelcomeChoice user={user} onUser={setUser} />
+            ) : route.name === "home" && (
               <Home
                 user={user}
                 onOpenDraft={openDraft}
@@ -522,7 +542,9 @@ export default function App() {
             {route.name === "pricing" && (
               <PricingPage user={user} onUser={setUser} onChoose={(kind, plan) => {
                 if (user) { navigate(user.role === "admin" && user.company?.type === "business" ? "/admin" : "/"); return; }
-                setAuthInitial({ type: kind, plan }); navigate("/signup");
+                // One sign-up for everyone: the team is set up right after it.
+                try { if (kind === "business") sessionStorage.setItem("guut_intent", "team"); else sessionStorage.removeItem("guut_intent"); } catch { /* ignore */ }
+                navigate("/signup");
               }} />
             )}
 

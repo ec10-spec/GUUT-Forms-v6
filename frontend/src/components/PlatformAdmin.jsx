@@ -1,3 +1,4 @@
+import { DeleteCompany } from "./DeleteData.jsx";
 import React, { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { platformApi } from "../platformApi.js";
@@ -196,6 +197,7 @@ function CompanyCard({ c, open, onToggle, onChanged }) {
             }}>Unlink</button>
           </>
         )}
+        <DeleteCompany user={null} label={c.type === "individual" ? "Delete account" : "Delete company"} load={() => platformApi.adminDeletePreview(c._id)} remove={(p) => platformApi.adminDeleteCompany(c._id, p)} onDone={onChanged} />
       </div>
       {open && (
         <div className="admin-form">

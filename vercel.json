@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "npm --prefix backend install --omit=dev && npm --prefix frontend install --include=dev",
-  "buildCommand": "npm --prefix frontend run build",
+  "buildCommand": "npm --prefix backend run test:unit && npm --prefix frontend run build",
   "outputDirectory": "frontend/dist",
   "functions": {
     "api/index.js": {

@@ -273,7 +273,7 @@ export default function GuutAssistant({ user, route, builder, onNavigate, onOpen
         </div>
         <div className="assistant-activate">
           <strong>Add your AI key to switch on GUUT AI</strong>
-          <p>GUUT AI drafts and edits your forms as you talk to it, finds forms, explains responses and answers how-to questions. It runs on your own Claude or ChatGPT key, so you only pay your provider for what you use.</p>
+          <p>GUUT AI drafts and edits your forms as you talk to it, finds forms, explains responses and answers how-to questions. It runs on your own Claude, ChatGPT, Gemini or Mistral key, so you only pay your provider for what you use.</p>
           <button className="primary" onClick={() => { setCardOpen(false); onNavigate("/settings/ai"); }}>Add AI key</button>
           {status.failed && <button className="link-btn" onClick={loadStatus}>Check again</button>}
         </div>

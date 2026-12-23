@@ -18,7 +18,7 @@ export const INDIVIDUAL = {
   tagline: "For individuals",
   priceLabel: "$0",
   note: "Prices are placeholders while pricing is reviewed.",
-  features: ["All form building and sharing", "Bring your own AI key (Claude or ChatGPT)", `Up to ${FREEMIUM_FORMS} forms`],
+  features: ["All form building and sharing", "Bring your own AI key (Claude, ChatGPT, Gemini or Mistral)", `Up to ${FREEMIUM_FORMS} forms`],
   // null = unlimited. Set INDIVIDUAL_MAX_FORMS / INDIVIDUAL_MAX_RESPONSES_PER_MONTH to start enforcing.
   limits: () => ({ maxForms: num(process.env.INDIVIDUAL_MAX_FORMS), maxResponsesPerMonth: num(process.env.INDIVIDUAL_MAX_RESPONSES_PER_MONTH), maxStorageMb: num(process.env.INDIVIDUAL_MAX_STORAGE_MB) }),
 };

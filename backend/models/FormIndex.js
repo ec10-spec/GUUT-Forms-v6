@@ -58,10 +58,11 @@ const FormIndexSchema = new mongoose.Schema(
       requestedAt: { type: Date, default: null },
       decidedBy: { type: String, default: null },
     },
-    // Review before publishing: an editor asks a team's reviewers to look at the form; one reviewer decides.
-    // status: "none" | "requested" | "approved" | "changes_requested". Stores ids and a short note only.
+    // Review before publishing: an editor asks a team's reviewers to look at the form, then the
+    // team's approver (if it has one) signs it off. status: "none" | "requested" (waiting for a reviewer) |
+    // "in_approval" (waiting for an approver) | "approved" | "changes_requested". Stores ids and a short note only.
     review: {
-      status: { type: String, enum: ["none", "requested", "approved", "changes_requested"], default: "none" },
+      status: { type: String, enum: ["none", "requested", "in_approval", "approved", "changes_requested"], default: "none" },
       teamId: { type: String, default: null },
       requestedBy: { type: String, default: null },
       requestedAt: { type: Date, default: null },
@@ -69,6 +70,9 @@ const FormIndexSchema = new mongoose.Schema(
       decidedBy: { type: String, default: null },
       decidedAt: { type: Date, default: null },
       note: { type: String, default: "", maxlength: 1000 },
+      final: { type: Boolean, default: false },            // approved by an approver, not only a reviewer
+      contentHash: { type: String, default: null },        // the version that was approved
+      reviewedBy: { type: String, default: null },         // the reviewer who passed it on to the approver
     },
     // Pending "can I get access?" requests from teammates.
     accessRequests: {

@@ -147,7 +147,7 @@ function AiUsage() {
       </p>
       {b.aiReady === false ? (
         <div className="notice-box">
-          <strong>Add your AI key to use AI.</strong> AI form generation and the analysis assistant need your own Claude or ChatGPT key.{" "}
+          <strong>Add your AI key to use AI.</strong> AI form generation and the analysis assistant need your own Claude, ChatGPT, Gemini or Mistral key.{" "}
           <a className="link-btn" href="#/settings/ai" onClick={(e) => { e.preventDefault(); window.dispatchEvent(new CustomEvent("guut:settings-tab", { detail: "ai" })); }}>Go to Settings, AI</a>
         </div>
       ) : (

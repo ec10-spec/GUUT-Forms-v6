@@ -14,17 +14,24 @@ import { logger } from "../utils/logger.js";
 import { sanitizeFields, sanitizeTheme, publicView } from "../utils/formRules.js";
 import { MAX_HEADER_BYTES, sniffOk, writeFile, findFile, streamFile, deleteFiles, bucket, oid } from "../utils/uploads.js";
 
+import { checkAvailability, availabilityOf, availabilityView, cleanAvailability, DEFAULT_CLOSED_MESSAGE } from "../utils/availability.js";
+import { assertCanPublish, assertCanEditLive } from "../utils/approval.js";
+import { sanitizeSigners } from "../utils/signing.js";
+import { readSurvey, surveyPreview, buildSurvey } from "../utils/surveyImport.js";
+import { submissionSize } from "../utils/storage.js";
+
 const router = Router();
 
 // Only these keys can be set by a client. Everything else (ownerId,
 // publishedAt, ...) is controlled by the server.
-const EDITABLE = ["title", "description", "fields", "theme", "isPublic", "source", "generationPrompt"];
+const EDITABLE = ["title", "description", "fields", "theme", "isPublic", "source", "generationPrompt", "signers"];
 const pickRaw = (body) => Object.fromEntries(EDITABLE.filter((k) => body?.[k] !== undefined).map((k) => [k, body[k]]));
 /** Client-editable keys, with the questions' logic and the theme checked. */
 function pick(body, { formId = null, previousTheme = null } = {}) {
   const out = pickRaw(body);
   if (out.fields !== undefined) out.fields = sanitizeFields(out.fields);
   if (out.theme !== undefined) out.theme = sanitizeTheme(out.theme, { formId, previous: previousTheme?.headerImage ?? null });
+  if (out.signers !== undefined) out.signers = sanitizeSigners(out.signers, out.fields);
   return out;
 }
 
@@ -64,6 +71,39 @@ router.post("/", requireAuth, withTenant, async (req, res) => {
   notifyFormCreated({ form, companyId: req.user.companyId, creator: req.user });
   if ((await FormIndex.countDocuments({ ownerId: req.userId }, { limit: 2 })) === 1) funnel("first_form_created", req, { ownerId: req.userId });
   res.status(201).json(withAccess(form, "owner"));
+});
+
+// ---- Create a form from a survey export (SurveyMonkey, Google Forms, Typeform or any spreadsheet with one
+// row per response). Two steps: a preview with guessed question types, then the import itself.
+router.post("/import-survey/preview", requireAuth, async (req, res) => {
+  res.json(surveyPreview(readSurvey(req.body?.base64, req.body?.filename)));
+});
+
+router.post("/import-survey", requireAuth, withTenant, async (req, res) => {
+  await assertCanCreateForm(req.company, req.tenant, req.userId, FormIndex);
+  const survey = readSurvey(req.body?.base64, req.body?.filename);
+  const { fields, rows, blanked, skipped } = buildSurvey(survey, req.body?.types);
+  const title = String(req.body?.title || "").trim().slice(0, 200) || survey.title;
+  const body = { title, description: "", fields: sanitizeFields(fields), source: "manual" };
+  const sizes = rows.map((r) => submissionSize(r.answers));
+  const bytes = sizes.reduce((a, b) => a + b, 0);
+  await assertStorageRoom(req.company, formSize(body) + bytes);
+  const form = await req.tenant.Form.create({ ...body, ownerId: req.userId, publishedAt: null });
+  try {
+    const docs = rows.map((r, i) => ({ formId: form._id, answers: r.answers, sizeBytes: sizes[i], imported: true, ...(r.createdAt ? { createdAt: r.createdAt } : {}) }));
+    for (let i = 0; i < docs.length; i += 500) await req.tenant.Submission.insertMany(docs.slice(i, i + 500));
+    await syncIndex(form, req.user.companyId);
+  } catch (err) {
+    // All or nothing: never leave half an import behind.
+    await req.tenant.Submission.deleteMany({ formId: form._id }).catch(() => {});
+    await req.tenant.Form.findByIdAndDelete(form._id).catch(() => {});
+    throw err;
+  }
+  await recordFormSize(req.tenant, req.user.companyId, form);
+  await bumpStorage(req.user.companyId, bytes);
+  logger.info("form", `Survey imported: ${form.title}`, { req, meta: { formId: form._id, rows: rows.length, questions: fields.length, from: survey.isMonkey ? "surveymonkey" : "file" } });
+  notifyFormCreated({ form, companyId: req.user.companyId, creator: req.user });
+  res.status(201).json({ form: withAccess(form, "owner"), imported: rows.length, blanked, skipped });
 });
 
 // The caller's forms: ones they own, ones shared with them, and (for company
@@ -121,11 +161,12 @@ router.get("/", requireAuth, withTenant, async (req, res) => {
       try {
         let t = tenantOf.get(cid);
         if (!t) { t = await tenantForCompanyId(cid); tenantOf.set(cid, t); }
-        const [count, last] = await Promise.all([
+        const [count, last, importedCount] = await Promise.all([
           t.Submission.countDocuments({ formId: f._id }),
           t.Submission.findOne({ formId: f._id }).sort({ createdAt: -1 }).select("createdAt").lean(),
+          f.maxResponses ? t.Submission.countDocuments({ formId: f._id, imported: true }) : 0,
         ]);
-        stats.set(String(f._id), { responseCount: count, lastResponseAt: last?.createdAt || null });
+        stats.set(String(f._id), { responseCount: count, importedCount, lastResponseAt: last?.createdAt || null });
       } catch { /* that database is unreachable right now */ }
     }));
   }
@@ -135,7 +176,9 @@ router.get("/", requireAuth, withTenant, async (req, res) => {
   res.json(forms.map((f) => {
     const owner = ownerIdOf.get(String(f._id)) ?? f.ownerId;
     const myAccess = owner === req.userId ? "owner" : shared.get(String(f._id)) || (isAdmin ? "admin" : null);
-    return { ...f, myAccess, ownerName: owner === req.userId ? null : owners.get(owner) || null, listingStatus: listingOf.get(String(f._id)) || "none", ...(stats.get(String(f._id)) || {}) };
+    const s = stats.get(String(f._id));
+    const live = f.maxResponses && !s ? null : availabilityOf(f, (s?.responseCount || 0) - (s?.importedCount || 0));
+    return { ...f, accepting: live ? live.open : true, myAccess, ownerName: owner === req.userId ? null : owners.get(owner) || null, listingStatus: listingOf.get(String(f._id)) || "none", ...(s || {}) };
   }));
 });
 
@@ -161,16 +204,24 @@ router.get("/:id", async (req, res) => {
   const out = form.toObject();
   // Paid (business) plans remove the "Made with GUUT Forms" footer from their public forms.
   out.hideBranding = (await Company.findById(peek?.companyId || undefined).select("type").lean())?.type === "business";
+  const live = await checkAvailability(tenant, form);
+  out.accepting = live.open;
+  if (!live.open) out.closedMessage = form.closedMessage || DEFAULT_CLOSED_MESSAGE;
+  if (mine) out.availability = availabilityView(form, live);
   if (mine) { out.myAccess = access; out.listingStatus = peek?.listing?.status || "none"; return res.json(out); }
   // Respondents get only what they need to fill the form in: no owner, prompt or internal fields.
-  res.json(publicView(out));
+  const pub = publicView(out);
+  if (!live.open) pub.fields = []; // closed: nothing left to answer
+  res.json(pub);
 });
 
 router.put("/:id", requireAuth, async (req, res) => {
   const { idx, tenant } = await locate(req.params.id);
   const access = assertAccess(req, idx, canEdit, "You have view-only access to this form.");
-  const current = await tenant.Form.findById(req.params.id).select("theme").lean();
+  const current = await tenant.Form.findById(req.params.id).lean();
+  if (!current) throw httpError(404, "Form not found");
   const body = pick(req.body, { formId: req.params.id, previousTheme: current?.theme });
+  await assertCanEditLive(req, idx, current, { ...current, ...body });
   const company = await Company.findById(idx.companyId);
   // Listing a form in the public repository is the owner's/admin's call, not an editor's.
   if (body.isPublic !== undefined && !!body.isPublic !== !!idx.isPublic && !canManage(access)) {
@@ -208,12 +259,42 @@ router.post("/:id/publish", requireAuth, async (req, res) => {
   const { idx, tenant } = await locate(req.params.id);
   const access = assertAccess(req, idx, canEdit, "You have view-only access to this form.");
   const wasPublished = !!idx.publishedAt;
+  const current = await tenant.Form.findById(req.params.id).lean();
+  if (!current) throw httpError(404, "Form not found");
+  await assertCanPublish(req, idx, current);
   const updated = await tenant.Form.findByIdAndUpdate(req.params.id, { publishedAt: new Date() }, { new: true });
   if (!updated) throw httpError(404, "Form not found");
   await syncIndex(updated, idx.companyId);
   if (!wasPublished && (await FormIndex.countDocuments({ ownerId: idx.ownerId, publishedAt: { $ne: null } }, { limit: 2 })) === 1) funnel("first_publish", req, { ownerId: idx.ownerId });
   logger.info("form", `Form published: ${updated.title}`, { req, meta: { formId: updated._id } });
   res.json(withAccess(updated, access));
+});
+
+// Take a live form offline. It goes back to a draft: the link stops working and the form leaves Explore.
+// Responses are kept, and publishing again brings the same link back.
+router.post("/:id/unpublish", requireAuth, async (req, res) => {
+  const { idx, tenant } = await locate(req.params.id);
+  const access = assertAccess(req, idx, canEdit, "You have view-only access to this form.");
+  const updated = await tenant.Form.findByIdAndUpdate(req.params.id, { publishedAt: null, isPublic: false }, { new: true });
+  if (!updated) throw httpError(404, "Form not found");
+  idx.listing = { status: "none", requestedBy: null, requestedAt: null, decidedBy: null };
+  await idx.save();
+  await syncIndex(updated, idx.companyId);
+  logger.info("form", `Form taken offline: ${updated.title}`, { req, meta: { formId: updated._id } });
+  res.json({ ...withAccess(updated, access), listingStatus: "none" });
+});
+
+// PUT /api/forms/:id/availability { closed?, closeAt?, maxResponses?, closedMessage? }: applies at once.
+router.put("/:id/availability", requireAuth, async (req, res) => {
+  const { idx, tenant } = await locate(req.params.id);
+  assertAccess(req, idx, canEdit, "You have view-only access to this form.");
+  const form = await tenant.Form.findById(req.params.id);
+  if (!form) throw httpError(404, "Form not found");
+  Object.assign(form, cleanAvailability(req.body, form, await checkAvailability(tenant, form)));
+  await form.save({ timestamps: false });
+  const now = await checkAvailability(tenant, form);
+  logger.info("form", `Form ${now.open ? "open" : "closed"}: ${form.title}`, { req, meta: { formId: form._id, reason: now.reason } });
+  res.json({ availability: availabilityView(form, now) });
 });
 
 // "Save as template": copies a form into the caller's own company database.
@@ -281,6 +362,7 @@ router.post("/:id/header-image", requireAuth, rawImage, async (req, res) => {
   await assertStorageRoom(company, buffer.length);
   const form = await tenant.Form.findById(idx._id);
   if (!form) throw httpError(404, "Form not found");
+  await assertCanEditLive(req, idx, form.toObject(), { ...form.toObject(), theme: { headerImage: "new" } });
   const id = await writeFile(tenant, "assets", { filename: `header-${idx._id}`, contentType: type, buffer, metadata: { formId: String(idx._id), kind: "header", contentType: type } });
   // Replace: remove older header files for this form.
   const { bytes } = await deleteFiles(tenant, "assets", { "metadata.formId": String(idx._id), "metadata.kind": "header", _id: { $ne: id } });
@@ -298,6 +380,7 @@ router.delete("/:id/header-image", requireAuth, async (req, res) => {
   const access = assertAccess(req, idx, canEdit, "You have view-only access to this form.");
   const form = await tenant.Form.findById(idx._id);
   if (!form) throw httpError(404, "Form not found");
+  await assertCanEditLive(req, idx, form.toObject(), { ...form.toObject(), theme: { ...form.toObject().theme, headerImage: null } });
   const { bytes } = await deleteFiles(tenant, "assets", { "metadata.formId": String(idx._id), "metadata.kind": "header" });
   const before = form.sizeBytes || 0;
   form.theme.headerImage = null;

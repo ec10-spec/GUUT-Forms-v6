@@ -27,6 +27,8 @@ const sameCompany = (req, t) => String(t.companyId) === String(req.user.companyI
 const canManage = (req, team) => team.createdBy === req.userId || (req.user.role === "admin" && !team.open && sameCompany(req, team));
 const isMember = (req, t) => t.members.some((m) => m.userId === req.userId);
 const isReviewer = (req, t) => t.members.some((m) => m.userId === req.userId && m.role === "reviewer");
+const ROLES = ["member", "reviewer", "approver"];
+const approverCount = (t) => t.members.filter((m) => m.role === "approver").length;
 const reviewerCount = (t) => t.members.filter((m) => m.role === "reviewer").length;
 
 async function loadTeam(req, id) {
@@ -47,7 +49,7 @@ async function cleanName(req, raw, exceptId) {
 }
 const view = (req, t, creators) => ({
   _id: String(t._id), name: t.name, open: !!t.open, memberCount: t.members.length,
-  isMember: isMember(req, t), isReviewer: isReviewer(req, t), reviewerCount: reviewerCount(t), canManage: canManage(req, t),
+  isMember: isMember(req, t), isReviewer: isReviewer(req, t), reviewerCount: reviewerCount(t), approverCount: approverCount(t), requireApproval: !!t.requireApproval, isApprover: t.members.some((m) => m.userId === req.userId && m.role === "approver"), canManage: canManage(req, t),
   createdBy: brief(creators?.get(t.createdBy)),
 });
 async function creatorsOf(teams) {
@@ -86,8 +88,15 @@ router.get("/:id", async (req, res) => {
 router.put("/:id", async (req, res) => {
   const team = await loadTeam(req, req.params.id);
   assertManage(req, team);
-  team.name = await cleanName(req, req.body?.name, team._id);
-  team.nameLower = team.name.toLowerCase();
+  // { name?, requireApproval? }
+  if (req.body?.requireApproval !== undefined) {
+    if (req.body.requireApproval && !approverCount(team)) throw httpError(400, "Make someone an approver first, so forms can still go live.");
+    team.requireApproval = !!req.body.requireApproval;
+  }
+  if (req.body?.name !== undefined || req.body?.requireApproval === undefined) {
+    team.name = await cleanName(req, req.body?.name, team._id);
+    team.nameLower = team.name.toLowerCase();
+  }
   await team.save();
   res.json(view(req, team, await creatorsOf([team])));
 });
@@ -128,32 +137,34 @@ router.post("/:id/members", async (req, res) => {
   }
   if (!team.members.some((m) => m.userId === String(user._id))) {
     if (team.members.length >= 500) throw httpError(400, "A team can have up to 500 members.");
-    team.members.push({ userId: String(user._id), role: req.body?.role === "reviewer" ? "reviewer" : "member", addedBy: req.userId });
+    team.members.push({ userId: String(user._id), role: ROLES.includes(req.body?.role) ? req.body.role : "member", addedBy: req.userId });
     await team.save();
     notifyTeamAdded({ team, user, addedBy: req.user });
   }
   res.status(201).json({ ok: true, memberCount: team.members.length });
 });
 
-// PUT /api/teams/:id/members/:userId { role: "member" | "reviewer" }
+// PUT /api/teams/:id/members/:userId { role: "member" | "reviewer" | "approver" }
 router.put("/:id/members/:userId", async (req, res) => {
   const team = await loadTeam(req, req.params.id);
   assertManage(req, team);
   const role = req.body?.role;
-  if (!["member", "reviewer"].includes(role)) throw httpError(400, "Choose Member or Reviewer.");
+  if (!ROLES.includes(role)) throw httpError(400, "Choose Member, Reviewer or Approver.");
   const m = team.members.find((x) => x.userId === req.params.userId);
   if (!m) throw httpError(404, "That person isn't in this team.");
   m.role = role;
+  if (!approverCount(team)) team.requireApproval = false; // nobody left who could approve
   team.markModified("members");
   await team.save();
   logger.info("team", `Team role changed: ${team.name}`, { req, meta: { userId: req.params.userId, role } });
-  res.json({ ok: true, role, reviewerCount: reviewerCount(team) });
+  res.json({ ok: true, role, reviewerCount: reviewerCount(team), approverCount: approverCount(team), requireApproval: team.requireApproval });
 });
 
 router.delete("/:id/members/:userId", async (req, res) => {
   const team = await loadTeam(req, req.params.id);
   if (req.params.userId !== req.userId) assertManage(req, team);
   team.members = team.members.filter((m) => m.userId !== req.params.userId);
+  if (!approverCount(team)) team.requireApproval = false;
   await team.save();
   res.json({ ok: true, memberCount: team.members.length });
 });

@@ -6,6 +6,8 @@ export const RATING_MIN = 1;
 export const RATING_MAX = 5;
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const SIGNATURE_IMAGE = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;
+const MAX_SIGNATURE_CHARS = 120000; // a signature-sized PNG is a few KB; this only stops abuse
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export const isEmpty = (v) =>
@@ -34,6 +36,9 @@ const toNumber = (v) => {
 /** A stored file answer: { fileId, name, size, type }. */
 export const isFileRef = (v) =>
   !!v && typeof v === "object" && !Array.isArray(v) && /^[a-f\d]{24}$/i.test(String(v.fileId || "")) && typeof v.name === "string";
+
+/** A stored signature answer: { name, method: "typed" | "drawn", image, consent }. */
+export const isSignature = (v) => !!v && typeof v === "object" && !Array.isArray(v) && typeof v.name === "string" && typeof v.method === "string";
 
 /**
  * Checks one answer against its field. Returns { value, error }: value is the cleaned value to store
@@ -88,6 +93,19 @@ export function validateValue(field, raw) {
       if (isEmpty(raw)) return { value: "", error: null };
       if (!isFileRef(raw)) return { value: "", error: "must be an uploaded file" };
       return { value: { fileId: String(raw.fileId), name: String(raw.name).slice(0, 200), size: Number(raw.size) || 0, type: String(raw.type || "").slice(0, 100) }, error: null };
+    }
+    case "signature": {
+      if (isEmpty(raw)) return { value: "", error: null };
+      if (typeof raw !== "object" || Array.isArray(raw)) return { value: "", error: "must be a signature" };
+      const name = String(raw.name || "").trim().slice(0, 120);
+      const method = raw.method === "drawn" ? "drawn" : "typed";
+      const image = method === "drawn" ? String(raw.image || "") : "";
+      if (!name && !image) return { value: "", error: null };
+      if (name.length < 2) return { value: "", error: "needs your full name" };
+      if (raw.consent !== true) return { value: "", error: "needs your agreement to sign electronically" };
+      if (method === "drawn" && !SIGNATURE_IMAGE.test(image)) return { value: "", error: "needs a drawn signature" };
+      if (image.length > MAX_SIGNATURE_CHARS) return { value: "", error: "image is too large, clear it and sign again" };
+      return { value: { name, method, image, consent: true }, error: null };
     }
     default:
       return { value: "", error: "has an unknown question type" };

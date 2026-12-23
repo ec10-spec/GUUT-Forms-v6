@@ -375,3 +375,17 @@ sends one test email. If a host blocks SMTP, the error says so.
 
 Accounts that already exist are not affected: only new sign-ups need to confirm.
 
+---
+
+## v15 changes: closing forms, e-signature, survey import, analytics, approvals, deletion
+
+- **Close a form.** Click "Live" beside the form's name: stop or restart responses, set a closing date or a maximum, write the closed message, or take the form offline (back to a draft, responses kept).
+- **E-signature.** Add a Signature question for the respondent. "Signers after submission" (Build tab) adds up to 5 people who sign in order by private email link. Responses shows who has signed and gives the signed PDF with its audit trail. Without email set up, "Remind" copies the private link instead. Have a lawyer confirm it fits your use before relying on it for contracts.
+- **Import a survey.** Forms, Import survey: a SurveyMonkey, Google Forms or Typeform export becomes a form with its responses.
+- **Analytics tab.** Filters (applied on the server), chart types, palettes and colors per answer, split by another question, layout editing, and KPIs with targets. Saved with the form.
+- **Approvers.** On the Teams page give a member the Approver role. "Approval required" stops the team's forms going live without an approver's sign-off of that exact version.
+- **One sign-up screen.** Everyone signs up the same way, then chooses: alone, set up a team, or join a company with its code.
+- **AI providers.** Gemini and Mistral keys in Settings, AI. Optional: `DEFAULT_GEMINI_MODEL` (gemini-3.8-flash), `DEFAULT_MISTRAL_MODEL` (mistral-large-latest).
+- **Deleting data.** Settings, Account deletes an account. Admin, Billing cancels the plan and deletes the whole company, member accounts included. The platform team can do the same under Admin, Companies. Permanent: only a database backup brings it back, and old backups still contain deleted data until you remove them.
+- **Tests before deploy.** Vercel runs `npm run test:unit` before each build and stops if it fails. The full suite needs a database, so it runs on GitHub (`.github/workflows/test.yml`).
+- Optional: `SUBMIT_RATE_LIMIT` (responses per minute per connection, default 30).

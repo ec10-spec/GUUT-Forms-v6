@@ -9,6 +9,7 @@ import { requireSuperadmin } from "../middleware/auth.js";
 import { dropTenant, getTenant, hostedTenant, openVerifiedConnection, platformStatus } from "../config/db.js";
 import { linkDatabase, checkDatabase, normalizeUri, copyCompanyData } from "../utils/companyDb.js";
 import { usageByUser } from "../utils/usageBilling.js";
+import { deleteCompany, erasePreview } from "../utils/erase.js";
 import { httpError, escapeRegex } from "../utils/http.js";
 import { uniqueJoinCode } from "../utils/joinCode.js";
 import { planById } from "../utils/plans.js";
@@ -98,6 +99,20 @@ router.post("/companies/:id/recalculate-storage", async (req, res) => {
   const company = await Company.findById(oid(req.params.id));
   if (!company) throw httpError(404, "Company not found");
   res.json({ bytes: await recalculateStorage(company) });
+});
+
+// Delete a company or a personal workspace with everything in it. { name } must match exactly.
+router.get("/companies/:id/delete-preview", async (req, res) => {
+  const company = await Company.findById(oid(req.params.id));
+  if (!company) throw httpError(404, "Company not found");
+  res.json(await erasePreview(company));
+});
+router.post("/companies/:id/delete", async (req, res) => {
+  const company = await Company.findById(oid(req.params.id));
+  if (!company) throw httpError(404, "Company not found");
+  if (String(req.body?.name || "").trim() !== company.name) throw httpError(400, "Type the name exactly to confirm.", { code: "BAD_CONFIRMATION" });
+  if (await User.exists({ companyId: company._id, role: "superadmin" })) throw httpError(400, "A platform account belongs to this workspace. Move it first.");
+  res.json({ ok: true, ...(await deleteCompany(company, { includeOwnDatabase: req.body?.includeOwnDatabase === true })) });
 });
 
 // Billing is set by the platform team (no payment processor yet).

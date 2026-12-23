@@ -8,6 +8,8 @@ import Log from "../models/Log.js";
 import { requireAuth, requireCompanyAdmin } from "../middleware/auth.js";
 import { openVerifiedConnection, getTenant } from "../config/db.js";
 import { linkDatabase, checkDatabase, normalizeUri } from "../utils/companyDb.js";
+import { confirmIdentity } from "./auth.js";
+import { deleteCompany, erasePreview } from "../utils/erase.js";
 import { httpError } from "../utils/http.js";
 import { uniqueJoinCode, formatJoinCode } from "../utils/joinCode.js";
 import { ACTIVE_PLANS, planById, choosablePlan, assertSeatAvailable } from "../utils/plans.js";
@@ -222,6 +224,19 @@ router.put("/billing/plan-request", async (req, res) => {
 });
 
 // --- problems with THIS company's forms (platform-wide issues go to us, not here)
+// ---- Cancel the plan and delete everything the company has here. Permanent.
+router.get("/delete-preview", async (req, res) => res.json(await erasePreview(await myCompany(req))));
+
+// POST /api/company/delete { name, password | email, includeOwnDatabase? }
+router.post("/delete", async (req, res) => {
+  if (req.user.role !== "admin") throw httpError(403, "Only a company admin can delete the company.");
+  const company = await myCompany(req);
+  if (company.type !== "business") throw httpError(400, "Delete your account under Settings, Account instead.");
+  if (String(req.body?.name || "").trim() !== company.name) throw httpError(400, "Type the company name exactly to confirm.", { code: "BAD_CONFIRMATION" });
+  await confirmIdentity(req.user, req.body);
+  res.json({ ok: true, ...(await deleteCompany(company, { includeOwnDatabase: req.body?.includeOwnDatabase === true })) });
+});
+
 router.get("/problems", async (req, res) => {
   const limit = Math.min(Number(req.query.limit) || 50, 200);
   const filter = {

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { api } from "../api.js";
+import { api, getUser } from "../api.js";
+import { DeleteCompany } from "./DeleteData.jsx";
 import { fmtBytes } from "./UsageViews.jsx";
 
 /** Company admin: the code employees sign up with, plus the people waiting for approval. */
@@ -105,6 +106,13 @@ export function Billing() {
         ))}
       </div>
       <p className="settings-hint small pricing-note">Online payment is not set up yet. Plan changes are confirmed by the platform team. Prices are provisional.</p>
+      {getUser()?.role === "admin" && (
+        <section className="danger-zone">
+          <h2 className="settings-subhead">Cancel and delete</h2>
+          <p className="settings-hint">Cancel the plan and permanently delete everything the company has in GUUT Forms, including its members' accounts. Export any responses you need first.</p>
+          <DeleteCompany user={getUser()} load={api.companyDeletePreview} remove={api.companyDelete} />
+        </section>
+      )}
     </div>
   );
 }

@@ -98,6 +98,8 @@ export function generateStandaloneHtml(form, apiBase, { appUrl = "", delivery = 
   .rating-group { display:flex; gap:4px; }
   .rating-star { background:none; border:none; font-size:26px; color:#d1d5db; cursor:pointer; padding:0; }
   .rating-star.filled { color:var(--primary); }
+  .sig input[type=text] { font-family: "Segoe Script", "Bradley Hand", "Snell Roundhand", cursive; font-size:20px; }
+  .sig .checkbox-option { margin-top:8px; font-size:13px; }
   .field-error { color:#c0392b; font-size:12px; margin-top:4px; display:block; }
   button.submit, button.again { margin-top:8px; width:100%; background:var(--primary); color:#fff; border:none; border-radius:8px; padding:12px; font-size:15px; font-weight:600; cursor:pointer; }
   button.again { width:auto; padding:10px 18px; background:#fff; color:#1a1d29; border:1px solid #e5e7eb; }
@@ -166,6 +168,10 @@ export function generateStandaloneHtml(form, apiBase, { appUrl = "", delivery = 
       case "file":
         var kinds = f.accept && f.accept.length ? f.accept : ["image", "pdf"];
         input = '<input type="file"' + name + ' accept="' + esc(kinds.map(function (k) { return EXT[k]; }).filter(Boolean).join(",")) + '"' + req + " />";
+        break;
+      case "signature":
+        input = '<div class="sig"><input type="text" autocomplete="name" placeholder="Type your full name to sign" name="sign_' + esc(f.id) + '" id="q_' + esc(f.id) + '" maxlength="120" />' +
+          '<label class="checkbox-option"><input type="checkbox" name="agree_' + esc(f.id) + '" value="1" /> I agree that this is my electronic signature.</label></div>';
         break;
       default: input = '<input type="text"' + name + ph + req + " />";
     }
@@ -284,6 +290,10 @@ export function generateStandaloneHtml(form, apiBase, { appUrl = "", delivery = 
           var file = data.get(f.id);
           answers[f.id] = "";
           if (visible && file && file.name && file.size) uploads.push({ id: f.id, file: file });
+        } else if (f.type === "signature") {
+          var nm = String(data.get("sign_" + f.id) || "").trim(), agreed = !!data.get("agree_" + f.id);
+          answers[f.id] = visible && nm ? { name: nm, method: "typed", consent: agreed } : "";
+          if (visible && nm && !agreed) { missing = true; fieldError(f.id, "Tick the box to agree to sign electronically."); }
         } else answers[f.id] = visible ? data.get(f.id) || "" : "";
         var empty = f.type === "checkbox" ? !answers[f.id].length : f.type === "file" ? !uploads.some(function (u) { return u.id === f.id; }) : !String(answers[f.id]).trim();
         if (visible && f.required && empty) { missing = true; fieldError(f.id, "This question is required."); }
@@ -330,7 +340,8 @@ export function generateStandaloneHtml(form, apiBase, { appUrl = "", delivery = 
       var key = f.label || f.id, n = 2;
       while (used[key]) key = (f.label || f.id) + " (" + n++ + ")";
       used[key] = 1;
-      out[key] = answers[f.id] == null ? "" : answers[f.id];
+      var v = answers[f.id];
+      out[key] = v == null ? "" : f.type === "signature" ? (v.name ? "Signed by " + v.name : "") : v;
     });
     return out;
   }
@@ -444,6 +455,7 @@ export function generateStandaloneHtml(form, apiBase, { appUrl = "", delivery = 
     .then(function (live) {
       if (!live) return;
       if (!live.publishedAt) { showMessage(live.title || "Form", "This form isn't accepting responses right now."); return; }
+      if (live.accepting === false) { showMessage(live.title || "Form", live.closedMessage || "This form is closed and no longer accepts responses."); return; }
       var next = normalise(live);
       var changed = !same(next, form);
       form = next;

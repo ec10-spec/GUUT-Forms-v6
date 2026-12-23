@@ -17,6 +17,7 @@ export class Parser {
 
   cell(col, v) {
     if (col.type === "file" && v && typeof v === "object" && !Array.isArray(v)) return v.url ? `${v.name} (${v.url})` : v.name;
+    if (col.type === "signature") return v?.name ? `Signed by ${v.name}` : "";
     return v;
   }
 

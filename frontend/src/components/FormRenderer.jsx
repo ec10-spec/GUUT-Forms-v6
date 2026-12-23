@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from "react";
 import { api, assetUrl } from "../api.js";
 import { cleanSubmission, visibleFieldIds, LIMITS } from "../lib/answers.js";
 import { FILE_KINDS, fileKindsOf, MAX_FILE_MB } from "./fields.js";
+import SignaturePad from "./SignaturePad.jsx";
 import Logo from "./Logo.jsx";
 
 /** Black or white text, whichever reads better on the given background colour. */
@@ -101,6 +102,7 @@ export default function FormRenderer({ form, onSubmitted, previewOnly = false, f
   const [error, setError] = useState(null);
   const [fieldErrors, setFieldErrors] = useState({});
   const [done, setDone] = useState(false);
+  const [nextSigners, setNextSigners] = useState([]);
 
   const theme = form.theme || {};
   const accent = theme.primaryColor || "#001549";
@@ -135,7 +137,8 @@ export default function FormRenderer({ form, onSubmitted, previewOnly = false, f
     if (demo) { setDone(true); onSubmitted?.(clean); return; }
     setSubmitting(true);
     try {
-      await api.submit(form._id, clean);
+      const r = await api.submit(form._id, clean);
+      setNextSigners(r?.signersNext || []);
       setDone(true);
       onSubmitted?.();
       window.scrollTo?.({ top: 0, behavior: "smooth" });
@@ -154,6 +157,7 @@ export default function FormRenderer({ form, onSubmitted, previewOnly = false, f
           {header && <img className="form-header-image" src={header} alt="" />}
           <h1>{form.title}</h1>
           <p className="submitted-message" style={{ color: accent }}>{demo ? "This is what respondents see after they submit. Nothing was sent: this is a sample form." : "Thanks, your response was recorded."}</p>
+          {nextSigners.length > 0 && <p className="form-desc">Next, {nextSigners.length === 1 ? `${nextSigners[0]} signs` : `${nextSigners.slice(0, -1).join(", ")} and ${nextSigners.at(-1)} sign in turn`}. {nextSigners[0]} gets a private link{nextSigners.length > 1 ? " first" : ""}.</p>}
           {demo && demoNote}
           <button type="button" className="secondary" onClick={() => { setAnswers({}); setFieldErrors({}); setDone(false); }}>Submit another response</button>
           {!hideBranding && !fullPage && <a className="thanks-brand" href="/"><Logo variant="mark" height={16} /> Made with GUUT Forms</a>}
@@ -177,7 +181,7 @@ export default function FormRenderer({ form, onSubmitted, previewOnly = false, f
         {form.description && <p className="form-desc">{form.description}</p>}
 
         {fields.filter((f) => visible.has(f.id)).map((f) => {
-          const groupLabel = f.type === "checkbox" || f.type === "rating";
+          const groupLabel = f.type === "checkbox" || f.type === "rating" || f.type === "signature";
           return (
             <div key={f.id} className={`render-field ${fieldErrors[f.id] ? "has-error" : ""}`} role={groupLabel ? "group" : undefined} aria-labelledby={groupLabel ? `q_${f.id}_label` : undefined}>
               <label id={`q_${f.id}_label`} htmlFor={groupLabel ? undefined : `q_${f.id}`}>
@@ -208,11 +212,13 @@ export default function FormRenderer({ form, onSubmitted, previewOnly = false, f
               )}
               {f.type === "rating" && <Rating field={f} value={answers[f.id]} onChange={(v) => setAnswer(f.id, v)} color={accent} describedBy={fieldErrors[f.id] ? `q_${f.id}_err` : undefined} />}
               {f.type === "file" && <FilePicker form={form} field={f} value={answers[f.id]} onChange={(v) => setAnswer(f.id, v)} previewOnly={previewOnly} describedBy={fieldErrors[f.id] ? `q_${f.id}_err` : undefined} />}
+              {f.type === "signature" && <SignaturePad id={`q_${f.id}`} value={answers[f.id]} onChange={(v) => setAnswer(f.id, v)} invalid={!!fieldErrors[f.id]} describedBy={fieldErrors[f.id] ? `q_${f.id}_err` : undefined} />}
               {fieldErrors[f.id] && <span className="field-error" id={`q_${f.id}_err`} role="alert">{fieldErrors[f.id]}</span>}
             </div>
           );
         })}
 
+        {form.signerLabels?.length > 0 && <p className="form-desc signer-note">After you submit, {form.signerLabels.join(", then ")} will be asked to sign.</p>}
         <button className="primary submit-btn" type="submit" style={primaryStyle} disabled={submitting || previewOnly} title={previewOnly ? "Save the form to enable real submissions" : ""}>
           {previewOnly ? "Preview only" : submitting ? "Submitting..." : "Submit"}
         </button>

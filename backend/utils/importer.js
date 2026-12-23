@@ -93,6 +93,7 @@ export function cleanValue(field, raw) {
       else candidate = parts.map((p) => matchOption(p, field.options || []) ?? p);
       break;
     }
+    case "signature": return { value: "", issue: null }; // a signature can only be given by the person
     case "file": return { value: "", issue: null }; // files can't be imported from a spreadsheet
     default: break;
   }
@@ -130,7 +131,7 @@ export function cleanRows({ fields, headers, rows, mapping, timestampColumn }) {
     if (!any) { skippedEmpty++; return; }
     const visible = visibleFieldIds(fields, answers);
     for (const f of fields) if (!visible.has(f.id)) answers[f.id] = f.type === "checkbox" ? [] : "";
-    const missing = fields.filter((f) => f.required && f.type !== "file" && visible.has(f.id) && isEmpty(answers[f.id]));
+    const missing = fields.filter((f) => f.required && !["file", "signature"].includes(f.type) && visible.has(f.id) && isEmpty(answers[f.id]));
     if (missing.length) {
       skippedMissing++;
       issues.push(...rowIssues, { row: rowNo, field: missing.map((f) => f.label).join(", "), message: `Row skipped: required answer${missing.length > 1 ? "s" : ""} missing or invalid` });

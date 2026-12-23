@@ -7,22 +7,26 @@ import { Parser as CsvParser } from "../utils/csv.js";
 import FormIndex from "../models/FormIndex.js";
 import { requireAuth, tenantForCompanyId } from "../middleware/auth.js";
 import { accessOf, canView } from "../utils/access.js";
-import { notifyResponse } from "../utils/notify.js";
+import { notifyResponse, inviteSigner } from "../utils/notify.js";
 import Company from "../models/Company.js";
 import { assertCanReceiveResponse } from "../utils/plans.js";
 import { assertStorageRoom, bumpStorage, submissionSize } from "../utils/storage.js";
 import { httpError } from "../utils/http.js";
 import { parseWorkbook, suggestMapping, cleanRows } from "../utils/importer.js";
 import { logger } from "../utils/logger.js";
-import { cleanSubmission, isFileRef } from "../utils/answers.js";
+import { cleanSubmission, isFileRef, isSignature } from "../utils/answers.js";
 import { findFile, signedFileUrl } from "../utils/uploads.js";
 import { safeTz, localDateTime } from "../utils/time.js";
-import { appUrl } from "../utils/mailer.js";
+import { appUrl, mailEnabled } from "../utils/mailer.js";
+import { assertAccepting } from "../utils/availability.js";
+import { startSigning, nextSigner, signToken, signersView } from "../utils/signing.js";
+import { streamSignedPdf } from "../utils/signedPdf.js";
+import { canEdit } from "../utils/access.js";
 
 const router = Router();
 
 const submitLimiter = rateLimit({
-  windowMs: 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false,
+  windowMs: 60 * 1000, limit: Number(process.env.SUBMIT_RATE_LIMIT || 30), standardHeaders: true, legacyHeaders: false,
   message: { error: "Too many submissions from this connection. Please wait a minute." },
 });
 
@@ -84,20 +88,23 @@ router.post("/:formId", submitLimiter, async (req, res) => {
   if (!idx.publishedAt) throw httpError(403, "This form isn't accepting responses.");
   const form = await tenant.Form.findById(req.params.formId);
   if (!form) throw httpError(404, "Form not found");
+  await assertAccepting(tenant, form);
   const company = await Company.findById(idx.companyId);
   await assertCanReceiveResponse(company, tenant, FormIndex);
   const answers = cleanAnswers(form, req.body?.answers);
   const fileIds = await resolveFiles(tenant, form, answers);
-  const size = submissionSize(answers);
+  const signing = startSigning(req, form, answers);
+  const size = submissionSize(answers, signing.signers);
   await assertStorageRoom(company, size, { forVisitor: true }); // a visitor never sees the owner's billing details
-  const submission = await tenant.Submission.create({ formId: form._id, answers, sizeBytes: size });
+  const submission = await tenant.Submission.create({ formId: form._id, answers, sizeBytes: size, ...signing });
   if (fileIds.length) await tenant.conn.db.collection("uploads.files").updateMany({ _id: { $in: fileIds } }, { $set: { "metadata.submissionId": String(submission._id) } });
   await bumpStorage(idx.companyId, size);
+  if (signing.signers?.length) inviteSigner({ idx, sub: submission.toObject(), i: 0 });
   notifyResponse(idx); // best effort, never blocks or fails the respondent
   background(tenant.Submission.countDocuments({ formId: form._id, imported: { $ne: true } }, { limit: 2 }).then((n) => {
     if (n === 1) funnel("first_response", req, { ownerId: idx.ownerId, formId: String(idx._id) });
   }).catch(() => {}));
-  res.status(201).json({ _id: submission._id, createdAt: submission.createdAt });
+  res.status(201).json({ _id: submission._id, createdAt: submission.createdAt, ...(signing.signers?.length ? { signersNext: signing.signers.map((s) => s.label) } : {}) });
 });
 
 // Owner only: list + substring search over answers.
@@ -107,9 +114,40 @@ router.get("/:formId", requireAuth, async (req, res) => {
   const form = await tenant.Form.findById(idx._id).lean();
   let rows = await tenant.Submission.find({ formId: idx._id }).sort({ createdAt: -1 }).limit(5000).lean();
   const q = String(req.query.q || "").trim().toLowerCase();
-  const text = (v) => (isFileRef(v) ? v.name : Array.isArray(v) ? v.join(", ") : String(v ?? ""));
+  const text = (v) => (isFileRef(v) || isSignature(v) ? v.name : Array.isArray(v) ? v.join(", ") : String(v ?? ""));
   if (q) rows = rows.filter((s) => Object.values(s.answers || {}).some((v) => text(v).toLowerCase().includes(q)));
+  // Audit details (IP addresses, browsers) are in the signed PDF, not in this list.
+  rows = rows.map(({ document, documentHash, signatures, signers, ...r }) => ({ ...r, ...(signers?.length ? { signers: signersView(signers) } : {}), signed: !!documentHash }));
   res.json(form ? withFileLinks(form, rows, 24 * 3600) : rows);
+});
+
+// ---- E-signature: the signed copy, and a nudge for whoever is next.
+async function findSigned(req) {
+  const { idx, tenant } = await locate(req, req.params.formId);
+  assertOwner(req, idx);
+  const sub = /^[a-f\d]{24}$/i.test(req.params.subId) ? await tenant.Submission.findOne({ _id: req.params.subId, formId: idx._id }).lean() : null;
+  if (!sub?.documentHash) throw httpError(404, "That response has no signatures.");
+  return { idx, tenant, sub };
+}
+
+router.get("/:formId/:subId/signed.pdf", requireAuth, async (req, res) => {
+  const { sub } = await findSigned(req);
+  logger.info("form", "Signed PDF downloaded", { req, meta: { formId: req.params.formId, submissionId: req.params.subId } });
+  streamSignedPdf(res, { sub, tz: safeTz(req.query.tz) });
+});
+
+// Emails the next signer again. Without email set up it returns the private link instead, to pass on by hand.
+router.post("/:formId/:subId/remind", requireAuth, async (req, res) => {
+  const { idx, sub } = await findSigned(req);
+  if (!canEdit(accessOf(req, idx))) throw httpError(403, "Only people who can edit this form can remind signers.");
+  const i = nextSigner(sub.signers);
+  if (i < 0) throw httpError(400, "Nobody is waiting to sign this response.");
+  const s = sub.signers[i];
+  if (!mailEnabled()) return res.json({ sent: false, to: s.label, link: `${appUrl()}/#/sign?token=${signToken(idx._id, sub._id, i, s.email)}` });
+  if (s.sentAt && Date.now() - new Date(s.sentAt) < 10 * 60 * 1000) throw httpError(429, `${s.label} was emailed a few minutes ago. Try again a little later.`);
+  const sent = await inviteSigner({ idx, sub, i, reminder: true });
+  if (!sent) throw httpError(502, "The email could not be sent. Check the email settings.", { code: "EMAIL_FAILED" });
+  res.json({ sent: true, to: s.label });
 });
 
 
@@ -201,7 +239,7 @@ router.get("/:formId/export.pdf", requireAuth, async (req, res) => {
     doc.moveDown(0.3);
     for (const f of fields) {
       const v = r.answers?.[f.id];
-      const text = isFileRef(v) ? `File: ${v.name}` : Array.isArray(v) ? (v.length ? v.join(", ") : "-") : v === undefined || v === null || v === "" ? "-" : String(v);
+      const text = isSignature(v) ? `Signed by ${v.name}` : isFileRef(v) ? `File: ${v.name}` : Array.isArray(v) ? (v.length ? v.join(", ") : "-") : v === undefined || v === null || v === "" ? "-" : String(v);
       if (doc.y > 760) doc.addPage();
       doc.fillColor(muted).font("Helvetica").fontSize(9).text(f.label, doc.page.margins.left + 14);
       doc.fillColor("#1a1d29").font("Helvetica").fontSize(11).text(text.length > 1500 ? text.slice(0, 1500) + "..." : text, { width: 480 });

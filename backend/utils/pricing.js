@@ -7,6 +7,7 @@ const DEFAULT_PRICES = [
   ["claude-sonnet", 3, 15], ["claude-3-7-sonnet", 3, 15], ["claude-3-5-sonnet", 3, 15],
   ["claude-haiku-4", 1, 5], ["claude-3-5-haiku", 0.8, 4], ["claude-haiku", 1, 5],
   ["gpt-4o-mini", 0.15, 0.6], ["gpt-4o", 2.5, 10], ["gpt-4.1-nano", 0.1, 0.4], ["gpt-4.1-mini", 0.4, 1.6], ["gpt-4.1", 2, 8],
+  ["mistral-large", 0.7, 2.1], ["gemini-3.8-flash", 1.5, 7.5], ["gemini-3.5-flash-lite", 0.3, 2.5], ["gemini-3.1-pro", 2, 12],
   ["gpt-5-nano", 0.05, 0.4], ["gpt-5-mini", 0.25, 2], ["gpt-5", 1.25, 10], ["o4-mini", 1.1, 4.4], ["o3", 2, 8],
 ];
 const FALLBACK = [3, 15]; // unknown model: price like a mid-tier model rather than under-estimate

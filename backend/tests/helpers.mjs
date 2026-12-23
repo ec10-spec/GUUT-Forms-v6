@@ -61,7 +61,7 @@ export async function startServer({ port, mongoUri, dbSuffix, env = {} }) {
     MONGO_URI: mongoUri,
     JWT_SECRET: "test-jwt-secret-test-jwt-secret", ENCRYPTION_KEY: "test-enc-key-test-enc-key-1234",
     SUPERADMIN_EMAIL: "root@test.local", SUPERADMIN_PASSWORD: "RootPass123", SUPERADMIN_NAME: "Root",
-    HOSTED_DB_NAME: `guut_hosted_${dbSuffix}`, SIGNUP_RATE_LIMIT: "1000",
+    HOSTED_DB_NAME: `guut_hosted_${dbSuffix}`, SIGNUP_RATE_LIMIT: "1000", SUBMIT_RATE_LIMIT: "1000",
     REQUIRE_EMAIL_VERIFICATION: "false", ENFORCE_BILLING: "false",
     APP_URL: `http://localhost:${port}`, ...env,
   };

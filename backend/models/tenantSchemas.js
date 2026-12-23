@@ -9,7 +9,7 @@ const FieldSchema = new mongoose.Schema(
     id: { type: String, required: true },
     type: {
       type: String,
-      enum: ["text", "textarea", "number", "email", "date", "checkbox", "select", "file", "rating"],
+      enum: ["text", "textarea", "number", "email", "date", "checkbox", "select", "file", "rating", "signature"],
       required: true,
     },
     label: { type: String, required: true, trim: true },
@@ -29,6 +29,32 @@ const FieldSchema = new mongoose.Schema(
     // File upload questions: allowed kinds (see utils/uploads.js) and a per-question size limit.
     accept: { type: [String], default: undefined },
     maxSizeMb: { type: Number, default: undefined, min: 1, max: 10 },
+  },
+  { _id: false }
+);
+
+// People who sign after the respondent submits, in this order. Each one gets a private link by email.
+// source "email": always the same person. source "question": the address given in an Email question.
+const SignerSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    label: { type: String, required: true, trim: true, maxlength: 80 },
+    source: { type: String, enum: ["email", "question"], default: "email" },
+    email: { type: String, default: "" },
+    fieldId: { type: String, default: null },
+  },
+  { _id: false }
+);
+
+// A tracked number on the form's Charts tab (utils/kpis.js).
+const KpiSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    label: { type: String, required: true, trim: true, maxlength: 80 },
+    metric: { type: String, enum: ["responses", "average", "sum", "csat", "nps", "share"], required: true },
+    fieldId: { type: String, default: null },
+    option: { type: String, default: null },
+    target: { type: Number, default: null },
   },
   { _id: false }
 );
@@ -54,6 +80,14 @@ export const FormSchema = new mongoose.Schema(
     generationPrompt: { type: String, default: null },
     publishedAt: { type: Date, default: null },
     isPublic: { type: Boolean, default: false },
+    // Accepting responses (utils/availability.js). Changes apply at once, separately from edits to the questions.
+    closed: { type: Boolean, default: false },
+    closeAt: { type: Date, default: null },
+    maxResponses: { type: Number, default: null, min: 1 },
+    closedMessage: { type: String, default: "", maxlength: 300 },
+    signers: { type: [SignerSchema], default: [] },
+    analytics: { type: mongoose.Schema.Types.Mixed, default: undefined }, // the Analytics screen: palette and cards (utils/analyticsView.js)
+    kpis: { type: [KpiSchema], default: undefined }, // undefined = suggested automatically
     sizeBytes: { type: Number, default: 0 }, // approximate stored size, kept for storage tracking
     theme: {
       primaryColor: { type: String, default: "#001549", match: [HEX, "Colours must be hex values like #001549."] },
@@ -71,6 +105,15 @@ export const SubmissionSchema = new mongoose.Schema(
     answers: { type: mongoose.Schema.Types.Mixed, required: true }, // { fieldId: value }
     sizeBytes: { type: Number, default: 0 },
     imported: { type: Boolean, default: false }, // true = uploaded from an older file, not collected through the form
+    // E-signature (utils/signing.js). Only set when the form has signature questions or signers.
+    signStatus: { type: String, enum: ["pending", "completed", "declined"], default: undefined },
+    // The questions exactly as they were signed, so later edits to the form can't change a signed record.
+    document: { type: mongoose.Schema.Types.Mixed, default: undefined },
+    documentHash: { type: String, default: undefined },
+    // Signatures given while filling in the form: [{ fieldId, name, method, at, ip, userAgent }]
+    signatures: { type: mongoose.Schema.Types.Mixed, default: undefined },
+    // The other signers, in order: [{ id, label, email, status, name, method, image, at, ip, userAgent, sentAt, reason }]
+    signers: { type: mongoose.Schema.Types.Mixed, default: undefined },
   },
   { timestamps: true }
 );

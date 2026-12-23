@@ -1,4 +1,5 @@
 import { validateValue, visibleFieldIds, conditionOf, isEmpty, isNameLike } from "./answers.js";
+import { buildKpis } from "./kpis.js";
 import { dayKey, bucketSeries, safeTz } from "./time.js";
 
 // Turns a form's raw responses into aggregates: counts, distributions, simple
@@ -33,7 +34,7 @@ function histogram(nums, buckets = 8) {
  * conditional question isn't "skipped" by people who never saw it). Values that fail the shared validator
  * (from before validation existed) are counted as invalid and left out of every statistic.
  */
-function summarizeField(f, rows, visibleRows) {
+function summarizeField(f, rows, visibleRows, ratings) {
   const shownRows = rows.filter((r) => visibleRows.get(r)?.has(f.id));
   const checked = shownRows.map((r) => r.answers?.[f.id]).filter((v) => !isEmpty(v)).map((v) => ({ raw: v, ...validateValue(f, v) }));
   const valid = checked.filter((c) => !c.error && !isEmpty(c.value)).map((c) => c.value);
@@ -55,6 +56,7 @@ function summarizeField(f, rows, visibleRows) {
     return { ...base, choices, top: top && top.count ? { label: top.label, count: top.count } : null };
   }
   if (f.type === "rating") {
+    ratings?.push(...vals);
     const dist = [1, 2, 3, 4, 5].map((n) => ({ label: `${n}`, count: vals.filter((x) => x === n).length }));
     return { ...base, average: round(vals.reduce((a, b) => a + b, 0) / vals.length), distribution: dist };
   }
@@ -90,7 +92,7 @@ function summarizeField(f, rows, visibleRows) {
     }
     return { ...out, topWords: [...words].filter(([, c]) => c > 1 || vals.length < 20).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([label, count]) => ({ label, count })) };
   }
-  return base; // file: only the answered count
+  return base; // file and signature: only the answered count
 }
 
 /** tz: the viewer's IANA time zone; days are grouped in it. */
@@ -106,7 +108,8 @@ export function buildSummary(form, rows, { tz = "UTC" } = {}) {
   const { unit, points } = bucketSeries(byDay);
   const visibleRows = new Map(rows.map((r) => [r, visibleFieldIds(fields, r.answers || {})]));
   const times = rows.map((r) => +new Date(r.createdAt));
-  const summaries = fields.map((f) => summarizeField(f, rows, visibleRows));
+  const ratings = []; // every rating given, for the average at the top of the screen
+  const summaries = fields.map((f) => summarizeField(f, rows, visibleRows, ratings));
   const rated = summaries.filter((s) => s.shown > 0);
   return {
     total: rows.length,
@@ -118,6 +121,7 @@ export function buildSummary(form, rows, { tz = "UTC" } = {}) {
     lastDay: perDay[perDay.length - 1]?.date || null,
     // Average over questions, each counted only over the responses where it was shown.
     avgAnswerRate: rated.length ? round(rated.reduce((a, s) => a + s.answerRate, 0) / rated.length, 1) : 0,
+    avgRating: ratings.length ? round(ratings.reduce((a, b) => a + b, 0) / ratings.length, 1) : null,
     invalidValues: summaries.reduce((a, s) => a + (s.invalid || 0), 0),
     perDay,
     timeline: { unit, points },
@@ -140,6 +144,7 @@ export function buildAiContext(form, summary, rows, includeRaw) {
   const ctx = {
     form: { title: form.title, description: form.description || "", fieldCount: (form.fields || []).length },
     responses: { total: summary.total, imported: summary.imported, firstDay: summary.firstDay, lastDay: summary.lastDay, avgAnswerRate: summary.avgAnswerRate, perDayRecent: summary.perDay.slice(-45) },
+    kpis: buildKpis(form, rows, { days: 30 }).kpis.map(({ label, unit, value, n, previous, target, met }) => ({ label, unit, last30Days: value, answers: n, previous30Days: previous, target, met })),
     notes,
     // Word counts from free text are only shared when the person chose to share answers; never for name-like questions.
     fields: summary.fields.map(({ topDomains, topWords, nameLike, ...rest }) => {

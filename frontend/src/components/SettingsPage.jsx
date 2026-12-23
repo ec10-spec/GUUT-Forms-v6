@@ -2,6 +2,8 @@ import React, { useState } from "react";
 import { api, saveUser } from "../api.js";
 import DatabaseLinkForm from "./DatabaseLinkForm.jsx";
 import NotificationSettings from "./NotificationSettings.jsx";
+import WelcomeChoice from "./WelcomeChoice.jsx";
+import { DeleteAccount } from "./DeleteData.jsx";
 import { MyUsage } from "./UsageViews.jsx";
 
 const THEME_OPTIONS = [
@@ -21,11 +23,21 @@ const PROVIDERS = {
     placeholder: "sk-...", modelPlaceholder: "gpt-4o", where: "platform.openai.com",
     check: (k) => (k.startsWith("sk-ant-") ? "That is a Claude key. Choose Claude (Anthropic) above, or paste an OpenAI key." : k.startsWith("sk-") ? null : "OpenAI keys start with sk-. Check that you copied the whole key."),
   },
+  gemini: {
+    label: "Gemini (Google)", keyField: "geminiKey", modelField: "geminiModel", hasField: "hasGeminiKey",
+    placeholder: "Paste your Gemini key", modelPlaceholder: "gemini-3.8-flash", where: "aistudio.google.com",
+    check: (k) => (k.startsWith("sk-") ? "That is not a Gemini key. Choose the matching provider above, or paste a key from Google AI Studio." : k.length < 20 ? "That key looks too short. Check that you copied the whole key." : null),
+  },
+  mistral: {
+    label: "Mistral", keyField: "mistralKey", modelField: "mistralModel", hasField: "hasMistralKey",
+    placeholder: "Paste your Mistral key", modelPlaceholder: "mistral-large-latest", where: "console.mistral.ai",
+    check: (k) => (k.startsWith("sk-") || k.startsWith("AIza") ? "That is not a Mistral key. Choose the matching provider above, or paste a key from the Mistral console." : k.length < 20 ? "That key looks too short. Check that you copied the whole key." : null),
+  },
 };
 
 /**
  * Settings for every account: appearance, the user's own AI provider + API key
- * (Claude or ChatGPT, bring-your-own), and account/password. Company admins also
+ * (Claude, ChatGPT, Gemini or Mistral, bring-your-own), and account/password. Company admins also
  * get a Database tab to paste their company's database link.
  */
 export default function SettingsPage({ user, onUserUpdated, initialTab }) {
@@ -161,8 +173,8 @@ export default function SettingsPage({ user, onUserUpdated, initialTab }) {
         <div className="settings-panel">
           <h2>AI provider</h2>
           <p className="settings-hint">
-            GUUT AI and form drafting run on your own Claude or ChatGPT key, billed by your provider. Choose a provider, paste a key,
-            press Test connection, then Save. You can save both and switch any time. Keys are personal: nobody else uses yours.
+            GUUT AI and form drafting run on your own Claude, ChatGPT, Gemini or Mistral key, billed by your provider. Choose a provider, paste a key,
+            press Test connection, then Save. You can save a key for each and switch any time. Keys are personal: nobody else uses yours.
           </p>
 
           <div className="theme-options provider-options">
@@ -173,7 +185,7 @@ export default function SettingsPage({ user, onUserUpdated, initialTab }) {
                   <strong>{p.label}</strong>
                   <span className="theme-option-hint">
                     <span className={`key-dot ${ai[p.hasField] ? "key-dot-on" : ""}`} />{" "}
-                    {ai[p.hasField] ? `Key saved (ends in ${ai[id === "openai" ? "openaiHint" : "anthropicHint"] || "..."})` : "No key yet"}
+                    {ai[p.hasField] ? `Key saved (ends in ${ai[`${id}Hint`] || "..."})` : "No key yet"}
                   </span>
                 </span>
               </label>
@@ -234,6 +246,13 @@ export default function SettingsPage({ user, onUserUpdated, initialTab }) {
             </dd>
           </dl>
 
+          {user.company?.type === "individual" && user.role !== "superadmin" && user.membership?.status !== "pending" && (
+            <>
+              <h2 className="settings-section-title">Work with a team</h2>
+              <WelcomeChoice user={user} onUser={onUserUpdated} compact />
+            </>
+          )}
+
           <h2 className="settings-section-title">Sign-in and security</h2>
           <SignInMethods user={user} onUserUpdated={onUserUpdated} />
 
@@ -253,6 +272,7 @@ export default function SettingsPage({ user, onUserUpdated, initialTab }) {
               <button className="primary" type="submit" disabled={busy}>{noPassword ? "Set password" : "Update password"}</button>
             </div>
           </form>
+          {user.role !== "superadmin" && <DeleteAccount user={user} />}
         </div>
       )}
     </div>

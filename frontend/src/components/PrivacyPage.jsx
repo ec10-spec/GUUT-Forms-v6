@@ -3,7 +3,7 @@ import { openReport } from "./ReportWidget.jsx";
 
 // Privacy policy. Plain language, written to match what the app actually does today.
 // DRAFT: have it reviewed before launch, and update it whenever a new service starts handling data.
-const UPDATED = "November 24, 2026";
+const UPDATED = "December 23, 2026";
 const CONTACT = "guutforms@outlook.com";
 
 const SECTIONS = [
@@ -15,6 +15,7 @@ const SECTIONS = [
     "Account details: your name, email address, a securely hashed password (we never store the password itself), your account type, your company if you join one, and which sign-in methods you connected (Google, Microsoft or Apple). From those providers we only receive your name, email address and an account id.",
     "Your content: the forms you build, the responses they receive, files respondents upload, header images, imported responses, and AI conversations you choose to keep.",
     "Respondents: when someone fills in a form, we store their answers for the form's owner. We do not ask respondents to sign in.",
+    "E-signatures: when someone signs a form, we store their name, the signature, the time, their IP address and browser type as proof of signing. People named as signers are emailed a private link; we store their address with that response.",
     "Technical records: for security and to fix problems we keep server logs with the time, the page or action, your IP address and browser type. Logs are deleted automatically after 30 days unless a longer period is set for the service.",
     "AI usage: the number of AI tokens each account uses and the estimated cost, so you and your admin can see usage.",
   ]],
@@ -24,7 +25,7 @@ const SECTIONS = [
     "We do not sell personal data, we do not show ads, and we do not use your forms or responses to train AI models.",
   ]],
   ["AI features", [
-    "AI features (form drafting, the analysis chat and GUUT AI) use your own Claude (Anthropic) or ChatGPT (OpenAI) API key. When you use them, the text you write and the form or response information needed to answer is sent to that provider under your own account with them, and their privacy terms apply.",
+    "AI features (form drafting, the analysis chat and GUUT AI) use your own Claude (Anthropic), ChatGPT (OpenAI), Gemini (Google) or Mistral API key. When you use them, the text you write and the form or response information needed to answer is sent to that provider under your own account with them, and their privacy terms apply.",
     "The analysis chat and GUUT AI send summaries of responses (counts and averages) by default, not individual answers. Sample answers are only sent when you choose to share them for a question.",
     "GUUT AI keeps your conversations so you can reopen them. You can turn off Save chat history in the assistant at any time, delete a single chat, or clear all of them.",
   ]],
@@ -40,7 +41,7 @@ const SECTIONS = [
     "We share information with authorities only when the law requires it.",
   ]],
   ["Keeping and deleting data", [
-    "We keep your content while your account is active. Deleting a form deletes its responses, files and saved analysis chats. To delete your account and its data, email us from your account's address; company accounts are closed by a company admin.",
+    "We keep your content while your account is active. Deleting a form deletes its responses, files and saved analysis chats. You can delete your account at any time in Settings, Account: this permanently removes your account, forms, responses, files and AI chats. If you belong to a company, your forms are the company's and move to a company admin. A company admin can cancel the plan and delete all of the company's data and member accounts under Admin, Billing. If your company connected its own database, the admin chooses whether the data there is deleted too.",
   ]],
   ["Your choices and rights", [
     "You can see and edit your forms and settings in the app, export responses as CSV or PDF, remove your AI keys, turn notifications off, and ask us for a copy of your personal data, a correction, or deletion. Depending on where you live you may have further rights; contact us and we will help.",

@@ -13,9 +13,7 @@ function OAuthButtons({ providers, creating, type, f, joinCode, onError }) {
   const enabled = (providers || []).filter((p) => p.enabled);
   if (!enabled.length) return null;
   function go(id) {
-    if (creating && type === "business" && String(f.companyName || "").trim().length < 2) { onError("Enter your company name first."); return; }
-    if (creating && type === "employee" && !String(f.joinCode || joinCode || "").trim()) { onError("Enter your company code first."); return; }
-    const extra = creating ? { type, companyName: type === "business" ? f.companyName : "", plan: type === "business" ? f.plan : "", joinCode: type === "employee" ? f.joinCode || joinCode : "" } : (joinCode ? { joinCode } : {});
+    const extra = creating ? { type, joinCode: type === "employee" ? f.joinCode || joinCode : "" } : (joinCode ? { joinCode } : {});
     try { if (joinCode) sessionStorage.setItem("guut_oauth_join", joinCode); else sessionStorage.removeItem("guut_oauth_join"); } catch { /* ignore */ }
     window.location.href = api.oauthStartUrl(id, extra);
   }
@@ -38,16 +36,13 @@ function OAuthButtons({ providers, creating, type, f, joinCode, onError }) {
  */
 export default function AuthPage({ onAuth, joinCode = "", initial = {} }) {
   const [mode, setMode] = useState(initial.mode || (joinCode ? "create" : "signin")); // "signin" | "create"
-  // Most people are signing up for themselves: start there. Business and "join my company" are one link away.
-  const [type, setType] = useState(joinCode ? "employee" : initial.type || "individual"); // "individual" | "business" | "employee"
   const [f, setF] = useState(() => {
     let email = "";
     try { email = sessionStorage.getItem("guut_auth_email") || ""; } catch { /* storage blocked */ }
-    return { name: "", email, password: "", companyName: "", plan: initial.plan || "starter", joinCode };
+    return { name: "", email, password: "", joinCode };
   });
   const [showPw, setShowPw] = useState(false);
   const [ignoreJoin, setIgnoreJoin] = useState(false); // an invalid company link: continue as a normal sign-in
-  const [plans, setPlans] = useState(null);
   const [providers, setProviders] = useState(null);
   const [joinName, setJoinName] = useState(null);
   const [joinBad, setJoinBad] = useState(false);
@@ -62,7 +57,7 @@ export default function AuthPage({ onAuth, joinCode = "", initial = {} }) {
     if (patch.email !== undefined) { try { sessionStorage.setItem("guut_auth_email", patch.email); } catch { /* ignore */ } }
   };
 
-  useEffect(() => { api.plans().then(setPlans).catch(() => {}); api.oauthProviders().then(setProviders).catch(() => setProviders([])); }, []);
+  useEffect(() => { api.oauthProviders().then(setProviders).catch(() => setProviders([])); }, []);
   // A failed Google / Microsoft / Apple sign-in comes back here with a message.
   useEffect(() => { if (initial.error) setError(initial.error); }, [initial.error]);
   useEffect(() => {
@@ -70,9 +65,11 @@ export default function AuthPage({ onAuth, joinCode = "", initial = {} }) {
     api.joinInfo(joinCode).then((r) => setJoinName(r.companyName)).catch(() => setJoinBad(true));
   }, [joinCode]);
 
-  function go(nextMode, nextType = "individual", plan) {
-    setMode(nextMode); setType(nextType); setError(null);
-    if (plan) set({ plan });
+  // One sign-up for everyone. People choose alone, team or company afterwards (WelcomeChoice.jsx); only a
+  // company's invite link signs someone up straight into a join request.
+  const type = joinCode && !ignoreJoin ? "employee" : "individual";
+  function go(nextMode) {
+    setMode(nextMode); setError(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -82,7 +79,7 @@ export default function AuthPage({ onAuth, joinCode = "", initial = {} }) {
     try {
       const res = mode === "signin"
         ? await api.login(f.email, f.password)
-        : await api.signup({ type, email: f.email, password: f.password, name: f.name, companyName: f.companyName, plan: f.plan, joinCode: f.joinCode });
+        : await api.signup({ type, email: f.email, password: f.password, name: f.name, joinCode: type === "employee" ? f.joinCode : undefined });
       if (res.needsVerification) { setSentTo(res.email); return; }
       saveSession(res);
       let user = res.user;
@@ -141,7 +138,7 @@ export default function AuthPage({ onAuth, joinCode = "", initial = {} }) {
               <div className="join-banner bad"><strong>This company link is not valid</strong><span>It may have been replaced, or the company is no longer accepting members. Ask the company admin for a new link.</span></div>
               <div className="api-key-actions stack">
                 <button className="primary" type="button" onClick={() => { setIgnoreJoin(true); go("signin"); }}>Sign in</button>
-                <button className="secondary" type="button" onClick={() => { setIgnoreJoin(true); go("create", "individual"); }}>Create an individual account</button>
+                <button className="secondary" type="button" onClick={() => { setIgnoreJoin(true); go("create"); }}>Create an account</button>
               </div>
             </>
           )}
@@ -163,32 +160,11 @@ export default function AuthPage({ onAuth, joinCode = "", initial = {} }) {
             </>
           )}
 
-          {(!creating || type) && (
-            <form onSubmit={submit} className="auth-form">
+          <form onSubmit={submit} className="auth-form">
               {creating && (
                 <>
-                  <h2 className="auth-title">{type === "employee" ? (joinName ? `Join ${joinName}` : "Join your company") : type === "business" ? "Create a business account" : "Create your free account"}</h2>
-                  {type === "individual" && <p className="auth-sub">Free for individuals. No credit card.</p>}
-                  {type === "business" && (
-                    <>
-                      <label>Company name
-                        <input value={f.companyName} onChange={(e) => set({ companyName: e.target.value })} placeholder="Acme Inc." required autoComplete="organization" />
-                      </label>
-                      <label>Plan
-                        <select value={f.plan} onChange={(e) => set({ plan: e.target.value })}>
-                          {(plans?.business || [{ id: "starter", name: "Teams", priceLabel: "" }]).map((p) => (
-                            <option key={p.id} value={p.id}>{p.name}{p.priceLabel ? `: ${p.priceLabel}` : ""}</option>
-                          ))}
-                        </select>
-                      </label>
-                    </>
-                  )}
-                  {type === "employee" && (!joinCode || ignoreJoin) && (
-                    <label>Company code
-                      <input value={f.joinCode} onChange={(e) => set({ joinCode: e.target.value })} placeholder="ABCD-EFGH" autoComplete="off" required />
-                      <span className="field-help">Ask your company admin. They approve your account before you can use the company's forms.</span>
-                    </label>
-                  )}
+                  <h2 className="auth-title">{type === "employee" ? (joinName ? `Join ${joinName}` : "Join your company") : "Create your account"}</h2>
+                  {type === "individual" && <p className="auth-sub">Free, no credit card. You can set up or join a team next.</p>}
                   <OAuthButtons providers={providers} creating type={type} f={f} joinCode={joinCode} onError={setError} />
                 </>
               )}
@@ -220,15 +196,7 @@ export default function AuthPage({ onAuth, joinCode = "", initial = {} }) {
                 {busy ? "Please wait..." : !creating ? "Sign in" : type === "employee" ? "Request to join" : "Create account"}
               </button>
               {creating && <p className="legal-note">By creating an account you agree to how we handle data in our <a href="#/privacy">Privacy policy</a>.</p>}
-              {creating && (!joinCode || ignoreJoin) && (
-                <div className="auth-alt">
-                  {type !== "individual" && <button type="button" className="link-btn" onClick={() => go("create", "individual")}>Back to a free personal account</button>}
-                  {type !== "business" && <span>Setting up for a company? <button type="button" className="link-btn" onClick={() => go("create", "business")}>Create a business account</button></span>}
-                  {type !== "employee" && <span>Have a company code? <button type="button" className="link-btn" onClick={() => go("create", "employee")}>Join your company</button></span>}
-                </div>
-              )}
-            </form>
-          )}
+          </form>
           </>}
         </div>
 

@@ -1,16 +1,13 @@
-import React, { Suspense, lazy, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { api, assetUrl } from "../api.js";
+import { SignatureView } from "./SignaturePad.jsx";
 import Icon from "./Icon.jsx";
 import ImportModal from "./ImportModal.jsx";
-import ErrorBoundary from "./ErrorBoundary.jsx";
-import { ANALYSES, askGuutAi } from "../lib/guutAi.js";
-
-// Charts load only when someone opens that tab. AI questions go to GUUT AI (the panel beside the page).
-const AnalyticsView = lazy(() => import("./AnalyticsView.jsx"));
 
 const isFile = (v) => v && typeof v === "object" && !Array.isArray(v) && v.fileId;
+const isSig = (v) => v && typeof v === "object" && !Array.isArray(v) && typeof v.method === "string";
 /** Plain text of an answer, as shown in the table and searched by filters. */
-export const answerText = (v) => (isFile(v) ? v.name : Array.isArray(v) ? v.join(", ") : v === undefined || v === null ? "" : String(v));
+export const answerText = (v) => (isFile(v) || isSig(v) ? v.name : Array.isArray(v) ? v.join(", ") : v === undefined || v === null ? "" : String(v));
 
 function Cell({ field, value, expanded }) {
   if (isFile(value)) {
@@ -23,13 +20,12 @@ function Cell({ field, value, expanded }) {
       </span>
     );
   }
+  if (isSig(value)) return <SignatureView value={value} />;
   const text = answerText(value);
   return <span className={`cell-text ${expanded ? "" : "clamp"}`} title={text.length > 80 ? text : undefined}>{text}</span>;
 }
 
 export default function SubmissionsView({ form }) {
-  const [view, setView] = useState("table"); // "table" | "charts"
-  const [seen, setSeen] = useState({ table: true });
   const [submissions, setSubmissions] = useState([]);
   const [q, setQ] = useState("");
   const [loading, setLoading] = useState(true);
@@ -40,6 +36,7 @@ export default function SubmissionsView({ form }) {
   const [expanded, setExpanded] = useState(null);
   const [error, setError] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
+  const hasSigning = submissions.some((s) => s.signed);
   const canImport = ["owner", "admin", "editor"].includes(form.myAccess);
 
   const fields = [...form.fields].sort((a, b) => a.order - b.order);
@@ -84,25 +81,9 @@ export default function SubmissionsView({ form }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form._id]);
 
-  const go = (v) => { setView(v); setSeen((s) => ({ ...s, [v]: true })); };
-
   return (
     <div className="submissions-view">
-      <div className="resp-tabs" role="tablist">
-        <button role="tab" aria-selected={view === "table"} className={view === "table" ? "active" : ""} onClick={() => go("table")}>Responses</button>
-        <button role="tab" aria-selected={view === "charts"} className={view === "charts" ? "active" : ""} onClick={() => go("charts")}>Charts and analysis</button>
-      </div>
-
-      {view === "charts" && (
-        <div className="ask-ai-bar">
-          <span className="ask-ai-label"><Icon name="spark" /> Ask GUUT AI</span>
-          {ANALYSES.map(([label, prompt]) => <button key={label} className="chip ask-chip" onClick={() => askGuutAi(prompt, { send: true })}>{label}</button>)}
-        </div>
-      )}
-      {view === "charts" && <ErrorBoundary variant="inline" area="charts" title="The charts didn't load."><Suspense fallback={<p className="empty-hint">Loading charts...</p>}><AnalyticsView form={form} /></Suspense></ErrorBoundary>}
-
-      {view === "table" && (
-        <>
+      <>
           <div className="resp-toolbar">
             <div className="resp-search">
               <input className="grow" placeholder="Search all answers" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && load(q)} aria-label="Search all answers" />
@@ -144,6 +125,7 @@ export default function SubmissionsView({ form }) {
                 <thead>
                   <tr>
                     <th>Submitted</th>
+                    {hasSigning && <th>Signing</th>}
                     {fields.map((f) => <th key={f.id} title={f.label}><span className="th-text">{f.label}</span></th>)}
                   </tr>
                 </thead>
@@ -151,6 +133,7 @@ export default function SubmissionsView({ form }) {
                   {shown.map((s) => (
                     <tr key={s._id} className={expanded === s._id ? "expanded" : ""} onClick={() => setExpanded(expanded === s._id ? null : s._id)} title={expanded === s._id ? "Click to collapse" : "Click to show full answers"}>
                       <td className="nowrap">{new Date(s.createdAt).toLocaleString()}{s.imported && <span className="imported-tag">Imported</span>}</td>
+                      {hasSigning && <td onClick={(e) => e.stopPropagation()}><SigningCell form={form} s={s} canRemind={canImport} /></td>}
                       {fields.map((f) => <td key={f.id}><Cell field={f} value={s.answers?.[f.id]} expanded={expanded === s._id} /></td>)}
                     </tr>
                   ))}
@@ -158,9 +141,34 @@ export default function SubmissionsView({ form }) {
               </table>
             </div>
           )}
-        </>
-      )}
+      </>
       {importOpen && <ImportModal form={form} onClose={() => setImportOpen(false)} onImported={() => load()} />}
+    </div>
+  );
+}
+
+/** Who has signed this response, the signed PDF, and a nudge for whoever is next. */
+function SigningCell({ form, s, canRemind }) {
+  const [msg, setMsg] = useState(null);
+  const [busy, setBusy] = useState(false);
+  if (!s.signed) return <span className="form-meta">-</span>;
+  const signers = s.signers || [];
+  const next = s.signStatus === "pending" ? signers.find((x) => x.status === "pending") : null;
+  async function run(fn) { setBusy(true); setMsg(null); try { await fn(); } catch (e) { setMsg(e.message); } finally { setBusy(false); } }
+  const remind = () => run(async () => {
+    const r = await api.signRemind(form._id, s._id);
+    if (r.sent) { setMsg(`Emailed ${r.to}.`); return; }
+    try { await navigator.clipboard.writeText(r.link); setMsg(`Email isn't set up. ${r.to}'s private link was copied: send it to them.`); } catch { setMsg(`Email isn't set up. Send ${r.to} this private link: ${r.link}`); }
+  });
+  return (
+    <div className="signing-cell">
+      <span className={`sign-state ${s.signStatus}`}>{{ completed: "Signed", pending: `${signers.filter((x) => x.status === "signed").length} of ${signers.length} signed`, declined: "Declined" }[s.signStatus]}</span>
+      {signers.map((x) => <span key={x.id} className="form-meta" title={x.email}>{x.label}: {{ signed: x.name, declined: `declined${x.reason ? ` (${x.reason})` : ""}`, pending: "waiting" }[x.status]}</span>)}
+      <span className="signing-actions">
+        <button className="link-btn" disabled={busy} onClick={() => run(() => api.signedPdf(form._id, s._id, form.title))}>PDF</button>
+        {next && canRemind && <button className="link-btn" disabled={busy} onClick={remind}>Remind {next.label}</button>}
+      </span>
+      {msg && <span className="form-meta" role="status">{msg}</span>}
     </div>
   );
 }

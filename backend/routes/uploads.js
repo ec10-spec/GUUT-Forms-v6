@@ -6,6 +6,7 @@ import { tenantForCompanyId } from "../middleware/auth.js";
 import { accessOf, canView } from "../utils/access.js";
 import { assertStorageRoom, bumpStorage } from "../utils/storage.js";
 import { httpError } from "../utils/http.js";
+import { assertAccepting } from "../utils/availability.js";
 import { background } from "../utils/background.js";
 import { MAX_UPLOAD_MB, assertUploadAllowed, writeFile, findFile, streamFile, deleteFiles, verifySignature } from "../utils/uploads.js";
 
@@ -41,6 +42,7 @@ router.post("/:formId/:fieldId", uploadLimiter, raw, async (req, res) => {
   const form = await tenant.Form.findById(idx._id).lean();
   const field = form?.fields?.find((f) => f.id === req.params.fieldId && f.type === "file");
   if (!field) throw httpError(404, "That question doesn't take files.");
+  await assertAccepting(tenant, form);
   const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
   const type = assertUploadAllowed(field, { contentType: req.header("content-type"), buffer });
   let name = "file";

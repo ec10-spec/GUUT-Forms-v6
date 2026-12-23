@@ -62,6 +62,7 @@ export function sanitizeTheme(theme, { formId = null, previous = null } = {}) {
 
 /** What anonymous respondents may see of a form. */
 export function publicView(form) {
-  const { ownerId, generationPrompt, source, sizeBytes, isPublic, __v, ...rest } = form;
-  return rest;
+  const { ownerId, generationPrompt, source, sizeBytes, isPublic, __v, kpis, analytics, closed, closeAt, maxResponses, signers, ...rest } = form;
+  // Respondents learn who signs after them (the role only), never an address.
+  return { ...rest, signerLabels: (signers || []).map((s) => s.label) };
 }

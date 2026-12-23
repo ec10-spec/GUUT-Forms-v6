@@ -170,7 +170,7 @@ export default function LandingPage({ onStart, onExample, focus }) {
         <div className="lo-key">
           <p className="lo-mono">Bring your own AI</p>
           <h2 id="lo-key-h">You hold the key.</h2>
-          <p>Many AI tools make you pay for a bundle you never asked for. GUUT Forms asks for your own AI key instead. Use Claude or ChatGPT, and pay your AI provider only for what you use. You choose the AI. You see the bill.</p>
+          <p>Many AI tools make you pay for a bundle you never asked for. GUUT Forms asks for your own AI key instead. Use Claude, ChatGPT, Gemini or Mistral, and pay your AI provider only for what you use. You choose the AI. You see the bill.</p>
           <button type="button" className="lo-btn amber" onClick={() => start()}>Start free</button>
         </div>
       </section>

@@ -65,8 +65,8 @@ export async function recordTokenUsage({ userId, provider, model, promptTokens, 
 
 /** The person has their own key saved for the provider they picked (mirrors resolveAiConfig). */
 export function hasOwnKey(user) {
-  const provider = user?.ai?.provider === "openai" ? "openai" : "anthropic";
-  return provider === "openai" ? !!user?.ai?.openaiKeyEncrypted : !!(user?.ai?.anthropicKeyEncrypted || user?.settings?.aiApiKeyEncrypted);
+  const provider = user?.ai?.provider || "anthropic";
+  return !!(user?.ai?.[`${provider}KeyEncrypted`] || (provider === "anthropic" && user?.settings?.aiApiKeyEncrypted));
 }
 
 /**

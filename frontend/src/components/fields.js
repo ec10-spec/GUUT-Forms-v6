@@ -10,6 +10,7 @@ export const FIELD_TYPES = [
   { type: "select", label: "Single Select" },
   { type: "rating", label: "Rating (1-5)" },
   { type: "file", label: "File Upload" },
+  { type: "signature", label: "Signature" },
 ];
 
 // Kinds of file a File Upload question can accept (mirrors backend/utils/uploads.js).
@@ -47,7 +48,7 @@ export function newField(type, order) {
     type,
     label: "Untitled question",
     placeholder: "",
-    required: false,
+    required: type === "signature",
     options: needsOptions(type) ? ["Option 1", "Option 2"] : [],
     order,
     showIf: { fieldId: null, op: "eq", equals: null, values: [] },
@@ -70,6 +71,18 @@ export function validateForm(title, fields) {
       else if (!LOGIC_OPS[src.type]) errors.push(`"${f.label}" depends on "${src.label}", which can't drive logic. Pick a choice, rating, number or date question.`);
       else if (!(f.showIf.values?.length || f.showIf.equals)) errors.push(`"${f.label}": choose a value for its show-if condition.`);
     }
+  });
+  return errors;
+}
+
+/** Problems with the signers who sign after submission (mirrors backend/utils/signing.js). */
+export function validateSigners(signers, fields) {
+  const errors = [];
+  (signers || []).forEach((s, i) => {
+    const who = s.label.trim() || `Signer ${i + 1}`;
+    if (!s.label.trim()) errors.push(`Signer ${i + 1} needs a name or role.`);
+    if (s.source === "question") { if (!fields.some((f) => f.id === s.fieldId && f.type === "email")) errors.push(`${who}: choose an Email question for their address.`); }
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email || "")) errors.push(`${who}: enter a valid email address.`);
   });
   return errors;
 }

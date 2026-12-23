@@ -3,7 +3,9 @@ import rateLimit from "express-rate-limit";
 import FormIndex from "../models/FormIndex.js";
 import { requireAuth, tenantForCompanyId } from "../middleware/auth.js";
 import { analysisTokenLimiter, recordTokenUsage, getBudget } from "../middleware/tokenLimiter.js";
-import { accessOf, canView } from "../utils/access.js";
+import { parseFilters, filterRows, cleanDays, crossTab, sanitizeView } from "../utils/analyticsView.js";
+import { buildKpis, sanitizeKpis } from "../utils/kpis.js";
+import { accessOf, canView, canEdit } from "../utils/access.js";
 import { buildSummary, buildAiContext } from "../utils/analytics.js";
 import { resolveAi, runModel, noKeyError } from "../utils/aiProviders.js";
 import { httpError } from "../utils/http.js";
@@ -29,10 +31,48 @@ async function load(req, formId) {
   return { form, rows, tenant, idx };
 }
 
-// GET /api/analysis/:formId/summary
+// GET /api/analysis/:formId/summary?days=28&filters={"q1":"Weekly"}&split={"q2":"q1"}
+// Filtering happens here, before anything is totalled. split draws one question across another.
 router.get("/:formId/summary", async (req, res) => {
-  const { form, rows } = await load(req, req.params.formId);
-  res.json({ title: form.title, ...buildSummary(form, rows, { tz: req.query.tz }) });
+  const { form, rows, idx } = await load(req, req.params.formId);
+  const shown = filterRows(form, rows, { days: cleanDays(req.query.days), filters: parseFilters(req.query.filters, form) });
+  let split = {};
+  try { split = JSON.parse(String(req.query.split || "{}")) || {}; } catch { throw httpError(400, "The split couldn't be read."); }
+  const summary = buildSummary(form, shown, { tz: req.query.tz });
+  for (const f of summary.fields) {
+    const x = Object.hasOwn(split, f.id) ? crossTab(form, shown, f.id, String(split[f.id])) : null;
+    if (x) f.split = x;
+  }
+  res.json({ title: form.title, totalAll: rows.length, canEdit: canEdit(accessOf(req, idx)), view: form.analytics || null, ...summary });
+});
+
+// PUT /api/analysis/:formId/view { palette, cards: [{ id, type, full, split, colors }] }: the saved screen.
+router.put("/:formId/view", async (req, res) => {
+  const { idx, tenant } = await loadAccess(req, req.params.formId);
+  if (!canEdit(accessOf(req, idx))) throw httpError(403, "Only people who can edit this form can save its Analytics screen.");
+  const form = await tenant.Form.findById(idx._id).select("fields").lean();
+  if (!form) throw httpError(404, "Form not found");
+  const view = sanitizeView(req.body, form);
+  // Not an edit to the form itself: its "last edited" time stays, so an approval isn't marked as out of date.
+  await tenant.Form.updateOne({ _id: idx._id }, { $set: { analytics: view } }, { timestamps: false });
+  res.json({ view });
+});
+
+// GET /api/analysis/:formId/kpis?days=28&by=<questionId>&filters=...
+router.get("/:formId/kpis", async (req, res) => {
+  const { form, rows, idx } = await load(req, req.params.formId);
+  res.json({ canEdit: canEdit(accessOf(req, idx)), ...buildKpis(form, filterRows(form, rows, { filters: parseFilters(req.query.filters, form) }), { days: req.query.days ?? 30, by: req.query.by ? String(req.query.by) : null }) });
+});
+
+// PUT /api/analysis/:formId/kpis { kpis: [...] }, or { kpis: null } to go back to the suggested ones.
+router.put("/:formId/kpis", async (req, res) => {
+  const { idx, tenant } = await loadAccess(req, req.params.formId);
+  if (!canEdit(accessOf(req, idx))) throw httpError(403, "Only people who can edit this form can change its KPIs.");
+  const form = await tenant.Form.findById(idx._id).lean();
+  if (!form) throw httpError(404, "Form not found");
+  if (req.body?.kpis === null) await tenant.Form.updateOne({ _id: idx._id }, { $unset: { kpis: 1 } }, { timestamps: false });
+  else await tenant.Form.updateOne({ _id: idx._id }, { $set: { kpis: sanitizeKpis(req.body?.kpis, form) } }, { timestamps: false });
+  res.json({ ok: true });
 });
 
 const SYSTEM = `You are the analysis assistant inside GUUT Forms. You help a team understand the responses to ONE form.

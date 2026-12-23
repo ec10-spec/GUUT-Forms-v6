@@ -29,6 +29,7 @@ import plansRouter from "./routes/plans.js";
 import teamsRouter from "./routes/teams.js";
 import notificationsRouter from "./routes/notifications.js";
 import uploadsRouter from "./routes/uploads.js";
+import signRouter from "./routes/sign.js";
 import cronRouter from "./routes/cron.js";
 
 // The Express app, shared by both ways of running it:
@@ -94,6 +95,7 @@ app.use("/api/plans", plansRouter);
 app.use("/api/teams", teamsRouter);
 app.use("/api/notifications", notificationsRouter);
 app.use("/api/uploads", uploadsRouter);
+app.use("/api/sign", signRouter);
 app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));
 
 // Serve the built frontend when it exists (single-service deploy, e.g. Render).

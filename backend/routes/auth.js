@@ -17,6 +17,7 @@ import FormIndex from "../models/FormIndex.js";
 import { verificationRequired, issueVerification, findByToken, discardUnverified } from "../utils/emailVerification.js";
 import { mailEnabled as mailOn, sendMail, renderEmail, appUrl } from "../utils/mailer.js";
 import crypto from "crypto";
+import { eraseAccount, erasePreview } from "../utils/erase.js";
 import { funnel } from "../utils/funnel.js";
 
 const router = Router();
@@ -85,7 +86,7 @@ export async function createAccount({ type, email, name, passwordHash, emailVeri
   } else {
     company = await Company.create({ name: `${nm}'s workspace`, type: "individual" });
     try {
-      user = await User.create({ ...base, role: "user", companyId: company._id });
+      user = await User.create({ ...base, role: "user", companyId: company._id, onboarded: false });
     } catch (err) { await company.deleteOne().catch(() => {}); throw err; }
   }
   return { user, company };
@@ -178,6 +179,7 @@ router.post("/request-join", requireAuth, async (req, res) => {
     }
   }
   user.membership = { status: "pending", requestedCompanyId: target._id, requestedAt: new Date() };
+  user.onboarded = true;
   await user.save();
   logger.info("auth", `Join request: ${user.email}`, { req, meta: { companyId: target._id } });
   if (user.emailVerified !== false) notifyJoinRequest({ company: target, requester: user });
@@ -224,6 +226,7 @@ router.post("/upgrade", requireAuth, async (req, res) => {
   company.billing = { plan: planId, requestedPlan: null, status: "trialing", updatedAt: new Date() };
   await company.save();
   user.role = "admin";
+  user.onboarded = true;
   user.membership = { status: "active", requestedCompanyId: null, requestedAt: null }; // drop any pending join request
   await user.save();
   logger.info("auth", `Upgraded to ${planId}: ${user.email}`, { req, meta: { companyId: company._id } });
@@ -265,6 +268,8 @@ router.put("/settings", requireAuth, async (req, res) => {
   const { theme, ai, notifications } = req.body || {};
   const user = req.user;
 
+  if (req.body?.onboarded === true) user.onboarded = true;
+
   if (theme !== undefined) {
     if (!["light", "dark", "system"].includes(theme)) throw httpError(400, "theme must be light, dark, or system.");
     user.settings.theme = theme;
@@ -272,20 +277,21 @@ router.put("/settings", requireAuth, async (req, res) => {
 
   if (ai && typeof ai === "object") {
     if (ai.provider !== undefined) {
-      if (!PROVIDERS[ai.provider]) throw httpError(400, "provider must be anthropic or openai.");
+      if (!PROVIDERS[ai.provider]) throw httpError(400, "Choose one of the listed AI providers.");
       user.ai.provider = ai.provider;
     }
-    for (const [field, path] of [["anthropicKey", "anthropicKeyEncrypted"], ["openaiKey", "openaiKeyEncrypted"]]) {
+    for (const id of Object.keys(PROVIDERS)) {
+      const field = `${id}Key`, path = `${id}KeyEncrypted`;
       if (typeof ai[field] !== "string") continue;
       const key = ai[field].trim();
       if (key && (key.length > 400 || /\s/.test(key))) throw httpError(400, "That doesn't look like a valid API key.");
-      if (key && field === "anthropicKey" && !key.startsWith("sk-ant-")) throw httpError(400, "Claude keys start with sk-ant-. Check that you copied the whole key.", { code: "BAD_KEY_FORMAT" });
-      if (key && field === "openaiKey" && (!key.startsWith("sk-") || key.startsWith("sk-ant-"))) throw httpError(400, "OpenAI keys start with sk-. Check that you copied the whole key.", { code: "BAD_KEY_FORMAT" });
+      const bad = key ? PROVIDERS[id].keyError(key) : null;
+      if (bad) throw httpError(400, bad, { code: "BAD_KEY_FORMAT" });
       user.ai[path] = key ? encrypt(key) : null;
       if (field === "anthropicKey" && !key) user.settings.aiApiKeyEncrypted = null; // clear legacy copy too
-      logger.info("auth", `AI key ${key ? "saved" : "removed"} (${field.replace("Key", "")})`, { req });
+      logger.info("auth", `AI key ${key ? "saved" : "removed"} (${id})`, { req });
     }
-    for (const field of ["anthropicModel", "openaiModel"]) {
+    for (const field of Object.keys(PROVIDERS).map((id) => `${id}Model`)) {
       if (typeof ai[field] !== "string") continue;
       const model = ai[field].trim();
       if (model && !/^[\w.:/-]{1,80}$/.test(model)) throw httpError(400, "Model names can only contain letters, numbers and . : / _ -");
@@ -340,6 +346,37 @@ router.put("/password", requireAuth, authLimiter, async (req, res) => {
   logger.info("auth", "Password changed", { req });
   // Other devices are signed out; this one gets a fresh token so it stays signed in.
   res.json({ ok: true, token: signToken(req.user) });
+});
+
+// ---- Delete my account. Permanent. Confirmed with the password, or by typing the email address for accounts
+// that sign in with Google, Microsoft or Apple only.
+export async function confirmIdentity(user, body) {
+  if (user.passwordSet === false) {
+    if (String(body?.email || "").trim().toLowerCase() !== user.email) throw httpError(400, "Type your email address exactly to confirm.", { code: "BAD_CONFIRMATION" });
+  } else if (!(await bcrypt.compare(String(body?.password || ""), user.passwordHash))) {
+    throw httpError(400, "That password is incorrect.", { code: "BAD_CONFIRMATION" });
+  }
+}
+
+// GET /api/auth/account/delete-preview: what would go.
+router.get("/account/delete-preview", requireAuth, async (req, res) => {
+  const user = req.user;
+  const company = user.companyId ? await Company.findById(user.companyId) : null;
+  const mine = await FormIndex.countDocuments({ ownerId: String(user._id) });
+  const otherAdmins = company?.type === "business" ? await User.countDocuments({ companyId: company._id, role: "admin", active: true, _id: { $ne: user._id } }) : 0;
+  res.json({ business: company?.type === "business", myForms: mine, soleAdmin: company?.type === "business" && otherAdmins === 0, workspace: company?.type === "individual" ? await erasePreview(company) : null });
+});
+
+router.post("/account/delete", requireAuth, authLimiter, async (req, res) => {
+  const user = req.user;
+  await confirmIdentity(user, req.body);
+  const email = user.email;
+  const stats = await eraseAccount(user);
+  // Logged without the person's name, email or id: the record is that a deletion happened.
+  logger.info("auth", "Account deleted at the owner's request", { meta: { forms: stats.forms, responses: stats.responses, transferred: stats.transferred } });
+  const { text, html } = renderEmail({ heading: "Your account was deleted", lines: ["Your GUUT Forms account and the data in it have been permanently deleted, as you asked."], footer: "If this wasn't you, reply to this email." });
+  background(sendMail({ to: email, subject: "Your GUUT Forms account was deleted", text, html }));
+  res.json({ ok: true, ...stats });
 });
 
 // ---- Forgot password. The reset email needs email set up (BREVO_API_KEY or SMTP_*, see SETUP.md).

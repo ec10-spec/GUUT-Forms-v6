@@ -67,6 +67,18 @@ async function upload(path, file, { contentType, filename } = {}) {
   return body;
 }
 
+/** Fetches a PDF (with the auth header when signed in) and saves it. */
+async function savePdf(path, name) {
+  const token = getToken();
+  const res = await fetch(BASE + path, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "The download failed. Try again.");
+  const url = URL.createObjectURL(await res.blob());
+  const el = document.createElement("a");
+  el.href = url; el.download = `${String(name || "form").replace(/[^\w-]+/g, "_")}.pdf`;
+  el.click();
+  URL.revokeObjectURL(url);
+}
+
 /** Turns a server path like /api/forms/... into a full URL (needed for split deploys). */
 export const assetUrl = (p) => (p && p.startsWith("/api/") ? `${ORIGIN}${p}` : p);
 
@@ -82,6 +94,7 @@ export const api = {
   teamEligible: (id) => request(`/teams/${id}/eligible`),
   teamAddMember: (id, email) => request(`/teams/${id}/members`, json("POST", { email })),
   teamRemoveMember: (id, userId) => request(`/teams/${id}/members/${userId}`, { method: "DELETE" }),
+  teamRequireApproval: (id, on) => request(`/teams/${id}`, json("PUT", { requireApproval: on })),
   teamSetRole: (id, userId, role) => request(`/teams/${id}/members/${userId}`, json("PUT", { role })),
   reviewRequest: (formId, teamId, note) => request(`/sharing/forms/${formId}/review`, json("POST", { teamId, note })),
   reviewDecide: (formId, decision, note) => request(`/sharing/forms/${formId}/review/decide`, json("POST", { decision, note })),
@@ -127,6 +140,8 @@ export const api = {
   importPreview: (formId, payload) => request(`/submissions/${formId}/import/preview`, json("POST", payload)),
   importResponses: (formId, payload) => request(`/submissions/${formId}/import`, json("POST", payload)),
   me: () => request("/auth/me"),
+  deleteAccountPreview: () => request("/auth/account/delete-preview"),
+  deleteAccount: (payload) => request("/auth/account/delete", json("POST", payload)),
   updateSettings: (payload) => request("/auth/settings", json("PUT", payload)),
   async changePassword(currentPassword, newPassword) {
     const r = await request("/auth/password", json("PUT", { currentPassword, newPassword }));
@@ -143,6 +158,10 @@ export const api = {
   createForm: (form) => request("/forms", json("POST", form)),
   updateForm: (id, form) => request(`/forms/${id}`, json("PUT", form)),
   publishForm: (id) => request(`/forms/${id}/publish`, { method: "POST" }),
+  unpublishForm: (id) => request(`/forms/${id}/unpublish`, { method: "POST" }),
+  setAvailability: (id, payload) => request(`/forms/${id}/availability`, json("PUT", payload)),
+  surveyPreview: (payload) => request("/forms/import-survey/preview", json("POST", payload)),
+  surveyImport: (payload) => request("/forms/import-survey", json("POST", payload)),
   uploadHeaderImage: (id, blob) => upload(`/forms/${id}/header-image`, blob, { contentType: blob.type }),
   removeHeaderImage: (id) => request(`/forms/${id}/header-image`, { method: "DELETE" }),
   uploadFile: (formId, fieldId, file) => upload(`/uploads/${formId}/${fieldId}`, file, { filename: file.name }),
@@ -165,6 +184,13 @@ export const api = {
     a.click();
     URL.revokeObjectURL(url);
   },
+
+  // signing after submission
+  signGet: (token) => request(`/sign?token=${encodeURIComponent(token)}`),
+  signSend: (payload) => request("/sign", json("POST", payload)),
+  signPdf: (token, title) => savePdf(`/sign/pdf?token=${encodeURIComponent(token)}&tz=${encodeURIComponent(tz())}`, `${title}_signed`),
+  signedPdf: (formId, subId, title) => savePdf(`/submissions/${formId}/${subId}/signed.pdf?tz=${encodeURIComponent(tz())}`, `${title}_signed`),
+  signRemind: (formId, subId) => request(`/submissions/${formId}/${subId}/remind`, { method: "POST" }),
 
   async downloadPdf(formId, title = "form") {
     const res = await fetch(`${BASE}/submissions/${formId}/export.pdf?tz=${encodeURIComponent(tz())}`, { headers: { Authorization: `Bearer ${getToken()}` } });
@@ -202,6 +228,8 @@ export const api = {
   companyJoinDecide: (id, approve) => request(`/company/join/requests/${id}/${approve ? "approve" : "deny"}`, { method: "POST" }),
   companyBilling: () => request("/company/billing"),
   companyPlanRequest: (plan) => request("/company/billing/plan-request", json("PUT", { plan })),
+  companyDeletePreview: () => request("/company/delete-preview"),
+  companyDelete: (payload) => request("/company/delete", json("POST", payload)),
   companyProblems: (before = "") => request(`/company/problems${before ? `?before=${encodeURIComponent(before)}` : ""}`),
 
   // per-form sharing (same company only, enforced on the server)
@@ -220,7 +248,20 @@ export const api = {
   testEmail: () => request("/notifications/test", { method: "POST" }),
 
   // response analytics + AI assistant
-  analysisSummary: (formId) => request(`/analysis/${formId}/summary?tz=${encodeURIComponent(tz())}`),
+  analysisSummary: (formId, { days = 0, filters = {}, split = {} } = {}) => {
+    const q = new URLSearchParams({ tz: tz() });
+    const set = Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
+    if (days) q.set("days", days);
+    if (Object.keys(set).length) q.set("filters", JSON.stringify(set));
+    if (Object.keys(split).length) q.set("split", JSON.stringify(split));
+    return request(`/analysis/${formId}/summary?${q}`);
+  },
+  saveAnalyticsView: (formId, view) => request(`/analysis/${formId}/view`, { ...json("PUT", view), keepalive: true }),
+  kpis: (formId, days, by = "", filters = {}) => {
+    const set = Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
+    return request(`/analysis/${formId}/kpis?${new URLSearchParams({ days, ...(by ? { by } : {}), ...(Object.keys(set).length ? { filters: JSON.stringify(set) } : {}) })}`);
+  },
+  saveKpis: (formId, kpis) => request(`/analysis/${formId}/kpis`, json("PUT", { kpis })),
   analysisChat: (formId, payload) => request(`/analysis/${formId}/chat`, json("POST", { tz: tz(), ...payload })),
   analysisChats: (formId) => request(`/analysis/${formId}/chats`),
   analysisChatGet: (formId, chatId) => request(`/analysis/${formId}/chats/${chatId}`),

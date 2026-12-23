@@ -68,17 +68,6 @@ async function upload(path, file, { contentType, filename } = {}) {
 }
 
 /** Fetches a PDF (with the auth header when signed in) and saves it. */
-async function savePdf(path, name) {
-  const token = getToken();
-  const res = await fetch(BASE + path, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "The download failed. Try again.");
-  const url = URL.createObjectURL(await res.blob());
-  const el = document.createElement("a");
-  el.href = url; el.download = `${String(name || "form").replace(/[^\w-]+/g, "_")}.pdf`;
-  el.click();
-  URL.revokeObjectURL(url);
-}
-
 /** Turns a server path like /api/forms/... into a full URL (needed for split deploys). */
 export const assetUrl = (p) => (p && p.startsWith("/api/") ? `${ORIGIN}${p}` : p);
 
@@ -188,8 +177,6 @@ export const api = {
   // signing after submission
   signGet: (token) => request(`/sign?token=${encodeURIComponent(token)}`),
   signSend: (payload) => request("/sign", json("POST", payload)),
-  signPdf: (token, title) => savePdf(`/sign/pdf?token=${encodeURIComponent(token)}&tz=${encodeURIComponent(tz())}`, `${title}_signed`),
-  signedPdf: (formId, subId, title) => savePdf(`/submissions/${formId}/${subId}/signed.pdf?tz=${encodeURIComponent(tz())}`, `${title}_signed`),
   signRemind: (formId, subId) => request(`/submissions/${formId}/${subId}/remind`, { method: "POST" }),
 
   async downloadPdf(formId, title = "form") {

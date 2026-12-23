@@ -4,7 +4,7 @@ const W = 600, H = 160;
 
 /**
  * Sign by drawing (mouse, finger or pen) or by typing your name. Reports { name, method, image, consent },
- * or "" while nothing has been entered. The server adds the time, IP address and browser.
+ * or "" while nothing has been entered. The server adds the time.
  */
 export default function SignaturePad({ id, value, onChange, describedBy, invalid }) {
   const v = value && typeof value === "object" ? value : { name: "", method: "drawn", image: "", consent: false };

@@ -3,7 +3,7 @@ import { httpError } from "./http.js";
 import { validateValue } from "./answers.js";
 
 // E-signatures. The respondent signs in a "signature" question; any further signers sign afterwards, in
-// order, through a private link. Each signature is kept with the signer's name, time, IP address and browser,
+// order, through a private link. Each signature is kept with the signer's name and the time,
 // next to a SHA-256 fingerprint of the questions and answers that were signed.
 
 export const MAX_SIGNERS = 5;
@@ -39,7 +39,8 @@ export function hashDocument(document, answers) {
   return crypto.createHash("sha256").update(JSON.stringify([document?.title || "", document?.description || "", list])).digest("hex");
 }
 
-const audit = (req) => ({ at: new Date(), ip: String(req.ip || "").slice(0, 64), userAgent: String(req.header("user-agent") || "").slice(0, 300) });
+/** Records made before 23 Dec 2026 also held an IP address and browser. They are dropped whenever a record is saved. */
+export const withoutDevice = ({ ip, userAgent, ...s }) => s;
 
 /** The extra fields a new response carries when signatures are involved, or {} when they aren't. */
 export function startSigning(req, form, answers) {
@@ -55,11 +56,11 @@ export function startSigning(req, form, answers) {
       const message = `"${f?.label || s.label}" is needed so ${s.label} can sign.`;
       throw httpError(400, message, { code: "INVALID_ANSWERS", fields: f ? [{ fieldId: f.id, message }] : [] });
     }
-    return { id: s.id, label: s.label, email, status: "pending", name: "", method: null, image: "", at: null, ip: "", userAgent: "", sentAt: null, reason: "" };
+    return { id: s.id, label: s.label, email, status: "pending", name: "", method: null, image: "", at: null, sentAt: null, reason: "" };
   });
   return {
     document, documentHash: hashDocument(document, answers),
-    signatures: signed.map((f) => ({ fieldId: f.id, name: answers[f.id].name, method: answers[f.id].method, ...audit(req) })),
+    signatures: signed.map((f) => ({ fieldId: f.id, name: answers[f.id].name, method: answers[f.id].method, at: new Date() })),
     signers: list, signStatus: list.length ? "pending" : "completed",
   };
 }
@@ -84,11 +85,11 @@ export function tokenOk(t, email) {
 }
 
 /** A signer's own signature, checked like a signature answer. */
-export function cleanSignature(req, body) {
+export function cleanSignature(body) {
   const { value, error } = validateValue({ type: "signature" }, { name: body?.name, method: body?.method, image: body?.image, consent: body?.consent });
   if (error || !value) throw httpError(400, `Your signature ${error || "is missing"}.`, { code: "INVALID_SIGNATURE" });
-  return { name: value.name, method: value.method, image: value.image, ...audit(req) };
+  return { name: value.name, method: value.method, image: value.image, at: new Date() };
 }
 
 /** What people with access to the responses see: everything but the private link. */
-export const signersView = (signers) => (signers || []).map((s) => ({ id: s.id, label: s.label, email: s.email, status: s.status, name: s.name, at: s.at, sentAt: s.sentAt, reason: s.reason || "" }));
+export const signersView = (signers) => (signers || []).map((s) => ({ id: s.id, label: s.label, email: s.email, status: s.status, name: s.name, method: s.method || null, image: s.image || "", at: s.at, sentAt: s.sentAt, reason: s.reason || "" }));

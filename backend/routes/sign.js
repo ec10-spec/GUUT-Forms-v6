@@ -6,19 +6,16 @@ import User from "../models/User.js";
 import { tenantForCompanyId } from "../middleware/auth.js";
 import { httpError } from "../utils/http.js";
 import { logger } from "../utils/logger.js";
-import { parseSignToken, tokenOk, nextSigner, cleanSignature } from "../utils/signing.js";
-import { streamSignedPdf } from "../utils/signedPdf.js";
+import { parseSignToken, tokenOk, nextSigner, cleanSignature, withoutDevice } from "../utils/signing.js";
 import { inviteSigner, notifySigningDone } from "../utils/notify.js";
 import { bumpStorage, submissionSize } from "../utils/storage.js";
 import { isFileRef } from "../utils/answers.js";
 import { signedFileUrl } from "../utils/uploads.js";
-import { safeTz } from "../utils/time.js";
 
 // Signing after a response was submitted. No account needed: the private link in the email is the key.
 // The token travels in the query string or the body, never in the path, so it can't end up in the logs.
 //   GET  /api/sign?token=      what the signer is asked to sign
 //   POST /api/sign             { token, name, method, image, consent } or { token, decline: true, reason }
-//   GET  /api/sign/pdf?token=  the signed copy, once everyone has signed
 const router = Router();
 const limiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 60, standardHeaders: true, legacyHeaders: false, message: { error: "Too many attempts. Try again in a few minutes." } });
 router.use(limiter);
@@ -47,7 +44,7 @@ function view({ t, idx, sub, me }, owner) {
     }),
     me: { label: me.label, status: me.status, name: me.name, at: me.at },
     myTurn: nextSigner(sub.signers) === t.index,
-    signers: sub.signers.map((s) => ({ label: s.label, status: s.status, name: s.name, at: s.at })),
+    signers: sub.signers.map((s) => ({ label: s.label, status: s.status, name: s.name, method: s.method, image: s.image, at: s.at })),
     signStatus: sub.signStatus,
   };
 }
@@ -67,16 +64,16 @@ router.post("/", async (req, res) => {
 
   const decline = req.body?.decline === true;
   const signature = decline
-    ? { at: new Date(), ip: String(req.ip || "").slice(0, 64), userAgent: String(req.header("user-agent") || "").slice(0, 300), reason: String(req.body?.reason || "").trim().slice(0, 300) }
-    : cleanSignature(req, req.body);
+    ? { at: new Date(), reason: String(req.body?.reason || "").trim().slice(0, 300) }
+    : cleanSignature(req.body);
   const next = { ...me, ...signature, status: decline ? "declined" : "signed" };
-  const signers = sub.signers.map((x, i) => (i === t.index ? next : x));
+  const signers = sub.signers.map((x, i) => withoutDevice(i === t.index ? next : x));
   const signStatus = decline ? "declined" : signers.every((x) => x.status === "signed") ? "completed" : "pending";
   const sizeBytes = submissionSize(sub.answers, signers);
   // Only counts while this signer is still pending, so a double click or two open tabs can't sign twice.
   const done = await tenant.Submission.updateOne(
     { _id: sub._id, signStatus: "pending", [`signers.${t.index}.status`]: "pending" },
-    { $set: { signers, signStatus, sizeBytes } },
+    { $set: { signers, signStatus, sizeBytes, ...(sub.signatures ? { signatures: sub.signatures.map(withoutDevice) } : {}) } },
   );
   if (!done.modifiedCount) throw httpError(409, "This was just signed or declined. Reload the page to see its status.", { code: "ALREADY_DONE" });
   await bumpStorage(idx.companyId, sizeBytes - (sub.sizeBytes || 0));
@@ -85,12 +82,6 @@ router.post("/", async (req, res) => {
   if (signStatus === "pending") inviteSigner({ idx, sub: fresh, i: nextSigner(signers) });
   else notifySigningDone({ idx, sub: fresh });
   res.json(view({ t, idx, sub: fresh, me: next }, await ownerName(idx)));
-});
-
-router.get("/pdf", async (req, res) => {
-  const { sub } = await open(req, req.query.token);
-  if (sub.signStatus !== "completed") throw httpError(409, "The signed copy is ready once everyone has signed.");
-  streamSignedPdf(res, { sub, tz: safeTz(req.query.tz) });
 });
 
 export default router;

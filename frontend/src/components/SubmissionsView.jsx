@@ -147,7 +147,7 @@ export default function SubmissionsView({ form, closed = false }) {
   );
 }
 
-/** Who has signed this response, the signed PDF, and a nudge for whoever is next. */
+/** Who has signed this response, their signatures, and a nudge for whoever is next. */
 function SigningCell({ form, s, canRemind }) {
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -163,11 +163,8 @@ function SigningCell({ form, s, canRemind }) {
   return (
     <div className="signing-cell">
       <span className={`sign-state ${s.signStatus}`}>{{ completed: "Signed", pending: `${signers.filter((x) => x.status === "signed").length} of ${signers.length} signed`, declined: "Declined" }[s.signStatus]}</span>
-      {signers.map((x) => <span key={x.id} className="form-meta" title={x.email}>{x.label}: {{ signed: x.name, declined: `declined${x.reason ? ` (${x.reason})` : ""}`, pending: "waiting" }[x.status]}</span>)}
-      <span className="signing-actions">
-        <button className="link-btn" disabled={busy} onClick={() => run(() => api.signedPdf(form._id, s._id, form.title))}>PDF</button>
-        {next && canRemind && <button className="link-btn" disabled={busy} onClick={remind}>Remind {next.label}</button>}
-      </span>
+      {signers.map((x) => <span key={x.id} className="form-meta" title={x.email}>{x.label}: {{ signed: <SignatureView value={x} />, declined: `declined${x.reason ? ` (${x.reason})` : ""}`, pending: "waiting" }[x.status]}</span>)}
+      {next && canRemind && <span className="signing-actions"><button className="link-btn" disabled={busy} onClick={remind}>Remind {next.label}</button></span>}
       {msg && <span className="form-meta" role="status">{msg}</span>}
     </div>
   );

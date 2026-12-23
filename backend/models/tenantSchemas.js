@@ -110,9 +110,9 @@ export const SubmissionSchema = new mongoose.Schema(
     // The questions exactly as they were signed, so later edits to the form can't change a signed record.
     document: { type: mongoose.Schema.Types.Mixed, default: undefined },
     documentHash: { type: String, default: undefined },
-    // Signatures given while filling in the form: [{ fieldId, name, method, at, ip, userAgent }]
+    // Signatures given while filling in the form: [{ fieldId, name, method, at }]
     signatures: { type: mongoose.Schema.Types.Mixed, default: undefined },
-    // The other signers, in order: [{ id, label, email, status, name, method, image, at, ip, userAgent, sentAt, reason }]
+    // The other signers, in order: [{ id, label, email, status, name, method, image, at, sentAt, reason }]
     signers: { type: mongoose.Schema.Types.Mixed, default: undefined },
   },
   { timestamps: true }

@@ -15,7 +15,7 @@ const SECTIONS = [
     "Account details: your name, email address, a securely hashed password (we never store the password itself), your account type, your company if you join one, and which sign-in methods you connected (Google, Microsoft or Apple). From those providers we only receive your name, email address and an account id.",
     "Your content: the forms you build, the responses they receive, files respondents upload, header images, imported responses, and AI conversations you choose to keep.",
     "Respondents: when someone fills in a form, we store their answers for the form's owner. We do not ask respondents to sign in.",
-    "E-signatures: when someone signs a form, we store their name, the signature, the time, their IP address and browser type as proof of signing. People named as signers are emailed a private link; we store their address with that response.",
+    "E-signatures: when someone signs a form, we store their name, the signature and the time. People named as signers are emailed a private link; we store their address with that response.",
     "Technical records: for security and to fix problems we keep server logs with the time, the page or action, your IP address and browser type. Logs are deleted automatically after 30 days unless a longer period is set for the service.",
     "AI usage: the number of AI tokens each account uses and the estimated cost, so you and your admin can see usage.",
   ]],

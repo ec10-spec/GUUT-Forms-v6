@@ -380,7 +380,7 @@ Accounts that already exist are not affected: only new sign-ups need to confirm.
 ## v15 changes: closing forms, e-signature, survey import, analytics, approvals, deletion
 
 - **Close a form.** Click "Live" beside the form's name: stop or restart responses, set a closing date or a maximum, write the closed message, or take the form offline (back to a draft, responses kept).
-- **E-signature.** Add a Signature question for the respondent. "Signers after submission" (Build tab) adds up to 5 people who sign in order by private email link. Responses shows who has signed and gives the signed PDF with its audit trail. Without email set up, "Remind" copies the private link instead. Have a lawyer confirm it fits your use before relying on it for contracts.
+- **E-signature.** Add a Signature question for the respondent. "Signers after submission" (Build tab) adds up to 5 people who sign in order by private email link. Responses shows who has signed, with each signature and the time. IP addresses and browsers are not recorded with signatures. Without email set up, "Remind" copies the private link instead. Have a lawyer confirm it fits your use before relying on it for contracts.
 - **Import a survey.** Forms, Import survey: a SurveyMonkey, Google Forms or Typeform export becomes a form with its responses.
 - **Analytics tab.** Filters (applied on the server), chart types, palettes and colors per answer, split by another question, layout editing, and KPIs with targets. Saved with the form.
 - **Approvers.** On the Teams page give a member the Approver role. "Approval required" stops the team's forms going live without an approver's sign-off of that exact version.

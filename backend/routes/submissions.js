@@ -20,7 +20,6 @@ import { safeTz, localDateTime } from "../utils/time.js";
 import { appUrl, mailEnabled } from "../utils/mailer.js";
 import { assertAccepting, checkAvailability } from "../utils/availability.js";
 import { startSigning, nextSigner, signToken, signersView } from "../utils/signing.js";
-import { streamSignedPdf } from "../utils/signedPdf.js";
 import { canEdit } from "../utils/access.js";
 
 const router = Router();
@@ -117,12 +116,11 @@ router.get("/:formId", requireAuth, async (req, res) => {
   const q = String(req.query.q || "").trim().toLowerCase();
   const text = (v) => (isFileRef(v) || isSignature(v) ? v.name : Array.isArray(v) ? v.join(", ") : String(v ?? ""));
   if (q) rows = rows.filter((s) => Object.values(s.answers || {}).some((v) => text(v).toLowerCase().includes(q)));
-  // Audit details (IP addresses, browsers) are in the signed PDF, not in this list.
   rows = rows.map(({ document, documentHash, signatures, signers, ...r }) => ({ ...r, ...(signers?.length ? { signers: signersView(signers) } : {}), signed: !!documentHash }));
   res.json(form ? withFileLinks(form, rows, 24 * 3600) : rows);
 });
 
-// ---- E-signature: the signed copy, and a nudge for whoever is next.
+// ---- E-signature: a nudge for whoever is next.
 async function findSigned(req) {
   const { idx, tenant } = await locate(req, req.params.formId);
   assertOwner(req, idx);
@@ -130,12 +128,6 @@ async function findSigned(req) {
   if (!sub?.documentHash) throw httpError(404, "That response has no signatures.");
   return { idx, tenant, sub };
 }
-
-router.get("/:formId/:subId/signed.pdf", requireAuth, async (req, res) => {
-  const { sub } = await findSigned(req);
-  logger.info("form", "Signed PDF downloaded", { req, meta: { formId: req.params.formId, submissionId: req.params.subId } });
-  streamSignedPdf(res, { sub, tz: safeTz(req.query.tz) });
-});
 
 // Emails the next signer again. Without email set up it returns the private link instead, to pass on by hand.
 router.post("/:formId/:subId/remind", requireAuth, async (req, res) => {

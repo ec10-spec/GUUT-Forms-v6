@@ -273,7 +273,7 @@ export const inviteSigner = safe(async ({ idx, sub, i, reminder = false }) => {
   return true;
 });
 
-/** Everyone signed, or someone declined: tell the form's owner, and give signers their copy when complete. */
+/** Everyone signed, or someone declined: tell the form's owner, and let the signers know when complete. */
 export const notifySigningDone = safe(async ({ idx, sub }) => {
   if (!mailEnabled()) return;
   const title = sub.document?.title || "a form";
@@ -283,7 +283,7 @@ export const notifySigningDone = safe(async ({ idx, sub }) => {
     const who = sub.signers.find((s) => s.status === "declined")?.label;
     const { text, html } = renderEmail({
       heading: complete ? "Everyone has signed" : "A signer declined",
-      lines: [complete ? `All signatures on a response to "${title}" are in. The signed PDF is in the form's Responses tab.` : `${who} declined to sign a response to "${title}". Open the form's Responses tab for the details.`],
+      lines: [complete ? `All signatures on a response to "${title}" are in. They are in the form's Responses tab.` : `${who} declined to sign a response to "${title}". Open the form's Responses tab for the details.`],
       cta: "Open form", url: link(idx._id),
     });
     await sendMail({ to: owner.email, subject: complete ? `Signed by everyone: "${title}"` : `Signature declined: "${title}"`, text, html });
@@ -291,10 +291,10 @@ export const notifySigningDone = safe(async ({ idx, sub }) => {
   if (!complete) return;
   for (const [i, s] of sub.signers.entries()) {
     const { text, html } = renderEmail({
-      heading: "Everyone has signed", lines: [`All signatures on "${title}" are in. You can download a signed copy from the same private link.`],
-      cta: "Get the signed copy", url: `${appUrl()}/#/sign?token=${signToken(idx._id, sub._id, i, s.email)}`, footer: signFooter,
+      heading: "Everyone has signed", lines: [`All signatures on "${title}" are in. You can see them with the same private link.`],
+      cta: "See the signatures", url: `${appUrl()}/#/sign?token=${signToken(idx._id, sub._id, i, s.email)}`, footer: signFooter,
     });
-    await sendMail({ to: s.email, subject: `Signed copy ready: "${title}"`, text, html });
+    await sendMail({ to: s.email, subject: `Signed by everyone: "${title}"`, text, html });
   }
 });
 

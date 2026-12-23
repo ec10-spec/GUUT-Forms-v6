@@ -672,13 +672,12 @@ try {
   // MongoDB updates one document atomically. FerretDB (a local stand-in) doesn't, so there only the repeat is checked.
   if (!process.env.TEST_NOT_ATOMIC) check("two clicks sign exactly once", two.map((x) => x.status).sort().join() === "200,409", two.map((x) => x.status));
   check("can't sign twice", two.some((x) => x.status === 200) && (await api("POST", "/sign", { token: t1, name: "Gus G", method: "typed", consent: true })).status === 409);
-  check("no signed copy yet", (await api("GET", `/sign/pdf?token=${t1}`)).status === 409);
   const t2 = await tok();
   check("next signer completes it", (await api("POST", "/sign", { token: t2, name: "Lana Lord", method: "drawn", image: png, consent: true })).body.signStatus === "completed");
-  const isPdf = async (r) => r.status === 200 && Buffer.from(await r.arrayBuffer()).subarray(0, 4).toString() === "%PDF";
-  check("signed PDF for signers", await isPdf(await fetch(`${S.base}/api/sign/pdf?token=${t1}`)));
-  check("signed PDF for the owner", await isPdf(await fetch(`${S.base}/api/submissions/${lf}/${row._id}/signed.pdf`, { headers: { Authorization: `Bearer ${T}` } })));
-  check("signed PDF needs access", (await fetch(`${S.base}/api/submissions/${lf}/${row._id}/signed.pdf`, { headers: { Authorization: `Bearer ${adminB.token}` } })).status === 403);
+  const doneRow = (await api("GET", `/submissions/${lf}`, undefined, T)).body[0], doneView = (await api("GET", `/sign?token=${t1}`)).body;
+  check("owner and signers see every signature", doneRow.signers[1].image === png && doneView.signers[1].image === png && doneView.signers[0].name === "Gus G", doneRow);
+  check("no IP address or browser with signatures", !/"(ip|userAgent)"/.test(JSON.stringify([doneRow, doneView])));
+  check("signed PDFs are gone", (await fetch(`${S.base}/api/sign/pdf?token=${t1}`)).status === 404 && (await fetch(`${S.base}/api/submissions/${lf}/${row._id}/signed.pdf`, { headers: { Authorization: `Bearer ${T}` } })).status === 404);
   const lcsv = await (await fetch(`${S.base}/api/submissions/${lf}/export.csv`, { headers: { Authorization: `Bearer ${T}` } })).text();
   check("CSV names the signer", lcsv.includes("Signed by Tia Tenant") && !lcsv.includes("base64"));
   await send(lf, { n: "Two", e: "g@x.co", s: { ...mine, method: "typed", image: "" } });

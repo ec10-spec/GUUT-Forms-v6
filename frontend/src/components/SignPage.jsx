@@ -39,14 +39,13 @@ export default function SignPage({ token }) {
     if (!sig.consent) { setFormError("Tick the box to agree to sign electronically."); return; }
     send(sig);
   }
-  async function pdf() { setFormError(null); try { await api.signPdf(token, d.title); } catch (e) { setFormError(e.message); } }
 
   if (error) return <div className="public-page"><div className="not-found"><Logo variant="horizontal" height={30} /><h1>This link can't be opened</h1><p>{error}</p></div></div>;
   if (!d) return <div className="public-page"><p className="public-loading">Loading...</p></div>;
 
-  const status = d.signStatus === "completed" ? "Everyone has signed. You can download the signed copy."
+  const status = d.signStatus === "completed" ? "Everyone has signed."
     : d.signStatus === "declined" ? (d.me.status === "declined" ? "You declined to sign. The sender has been told." : "Another signer declined, so this can't be signed any more.")
-    : d.me.status === "signed" ? "Thanks, you have signed. Open this link again for your copy once everyone has signed."
+    : d.me.status === "signed" ? "Thanks, you have signed. Open this link again to see the other signatures."
     : !d.myTurn ? "It isn't your turn yet. The signers before you go first." : null;
 
   return (
@@ -56,20 +55,20 @@ export default function SignPage({ token }) {
           <Logo variant="horizontal" height={24} />
           <h1>{d.title}</h1>
           <p className="form-desc">{d.from} asked you to sign as <strong>{d.me.label}</strong>. Submitted {when(d.submittedAt)}.</p>
-          {status && <div className={`sign-status ${d.signStatus}`} role="status">{status}{d.signStatus === "completed" && <button className="primary" onClick={pdf}>Download signed PDF</button>}</div>}
+          {status && <div className={`sign-status ${d.signStatus}`} role="status">{status}</div>}
           {d.description && <p className="sign-desc">{d.description}</p>}
           <dl className="sign-answers">
             {d.answers.map((a) => <div key={a.id}><dt>{a.label}</dt><dd><Answer a={a} /></dd></div>)}
           </dl>
           <h2>Signers</h2>
           <ol className="sign-list">
-            {d.signers.map((s, i) => <li key={i}><span>{s.label}{s.name ? `: ${s.name}` : ""}</span><span className={`sign-state ${s.status}`}>{STATUS[s.status]}{s.at ? ` ${when(s.at)}` : ""}</span></li>)}
+            {d.signers.map((s, i) => <li key={i}><span>{s.label}{s.status !== "signed" && s.name ? `: ${s.name}` : ""}</span><span className={`sign-state ${s.status}`}>{STATUS[s.status]}{s.at ? ` ${when(s.at)}` : ""}</span>{s.status === "signed" && <SignatureView value={s} />}</li>)}
           </ol>
           {d.myTurn && !declining && (
             <form onSubmit={sign}>
               <h2>Your signature</h2>
               <SignaturePad id="my_signature" value={sig} onChange={(v) => { setSig(v); setFormError(null); }} />
-              <p className="sign-note">Your name, the time, your IP address and your browser are recorded with your signature.</p>
+              <p className="sign-note">Your name and the time are recorded with your signature.</p>
               {formError && <p className="error" role="alert">{formError}</p>}
               <button className="primary submit-btn" type="submit" disabled={busy}>{busy ? "Signing..." : "Sign"}</button>
               <button className="link-btn" type="button" disabled={busy} onClick={() => { setDeclining(true); setFormError(null); }}>Decline to sign</button>

@@ -17,7 +17,6 @@ export const INDIVIDUAL = {
   name: "Freemium",
   tagline: "For individuals",
   priceLabel: "$0",
-  note: "Prices are placeholders while pricing is reviewed.",
   features: ["All form building and sharing", "Bring your own AI key (Claude, ChatGPT, Gemini or Mistral)", `Up to ${FREEMIUM_FORMS} forms`],
   // null = unlimited. Set INDIVIDUAL_MAX_FORMS / INDIVIDUAL_MAX_RESPONSES_PER_MONTH to start enforcing.
   limits: () => ({ maxForms: num(process.env.INDIVIDUAL_MAX_FORMS), maxResponsesPerMonth: num(process.env.INDIVIDUAL_MAX_RESPONSES_PER_MONTH), maxStorageMb: num(process.env.INDIVIDUAL_MAX_STORAGE_MB) }),
@@ -44,7 +43,6 @@ export const publicPlans = () => {
     individual: { ...INDIVIDUAL, features: mb == null ? INDIVIDUAL.features : [...INDIVIDUAL.features, `${mb} MB of storage`], limits: undefined },
     business: ACTIVE_PLANS,
     aiNote: "AI runs on your own key, so you only pay your AI provider for what you use. A typical form costs about 1 to 2 cents.",
-    pricingIsPlaceholder: ACTIVE_PLANS.some((p) => p.placeholder),
   };
 };
 // Billing is recorded now but only ENFORCED when ENFORCE_BILLING=true, because there is no

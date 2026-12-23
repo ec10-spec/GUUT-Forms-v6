@@ -48,7 +48,7 @@ function Overview() {
       <h2>Platform database (ours)</h2>
       <p className="settings-hint">
         Holds accounts, companies, logs and the form directory. It is set with the <code>MONGO_URI</code> environment
-        variable on your host (Render), so it is changed there, not here. Form data lives in each business's own database if it linked one, otherwise in our separate hosted database.
+        variable where the app is hosted, so it is changed there, not here. Form data lives in each business's own database if it linked one, otherwise in our separate hosted database.
       </p>
       <p className="key-status">
         <span className={`key-dot ${o.platformDb.connected ? "key-dot-on" : ""}`} />

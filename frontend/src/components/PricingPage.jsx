@@ -96,7 +96,6 @@ export default function PricingPage({ onChoose, user, onUser }) {
       </section>
 
       {plans.aiNote && <p className="pricing-note">{plans.aiNote}</p>}
-      {plans.pricingIsPlaceholder && <p className="pricing-draft">Draft for review. Prices are placeholders to discuss.</p>}
     </div>
   );
 }

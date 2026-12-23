@@ -1258,7 +1258,6 @@ button.ghost-light:hover:not(:disabled) { border-color: #fff; }
 .btn-outline { display: inline-block; text-decoration: none; font-weight: 700; padding: 11px 20px; border-radius: 10px; border: 2px solid var(--navy); color: var(--navy); }
 .btn-outline:hover { background: var(--navy); color: #fff; }
 .pricing-note { text-align: center; color: var(--text-muted); margin: 36px 0 0; }
-.pricing-draft { text-align: center; color: var(--text-muted); font-size: 14px; margin: 16px 0 40px; }
 @media (max-width: 860px) { .plan-grid { grid-template-columns: 1fr; } .pricing-hero { padding: 24px 0 24px; } }
 
 /* Privacy policy and legal footer */
@@ -1929,3 +1928,4 @@ button.drop-zone { width: 100%; background: transparent; color: inherit; font: i
   .provider-options .theme-option { min-width: 0; }
   .shell.with-sidebar .app-shell { padding-bottom: 96px; }
 }
+.an-head + .mini-stats, .an-head + .chart-note { margin-top: 12px; }

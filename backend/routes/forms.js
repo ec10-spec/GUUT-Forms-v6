@@ -17,10 +17,14 @@ import { MAX_HEADER_BYTES, sniffOk, writeFile, findFile, streamFile, deleteFiles
 import { checkAvailability, availabilityOf, availabilityView, cleanAvailability, DEFAULT_CLOSED_MESSAGE } from "../utils/availability.js";
 import { assertCanPublish, assertCanEditLive } from "../utils/approval.js";
 import { sanitizeSigners } from "../utils/signing.js";
+import { safeTz } from "../utils/time.js";
 import { readSurvey, surveyPreview, buildSurvey } from "../utils/surveyImport.js";
 import { submissionSize } from "../utils/storage.js";
 
 const router = Router();
+
+/** Copies open or closed to the directory, so Explore only shows forms people can answer. */
+const indexAvailability = (form, a) => FormIndex.updateOne({ _id: form._id }, { $set: { closed: !!form.closed, closeAt: form.closeAt || null, full: a.reason === "limit" } }, { timestamps: false });
 
 // Only these keys can be set by a client. Everything else (ownerId,
 // publishedAt, ...) is controlled by the server.
@@ -82,7 +86,7 @@ router.post("/import-survey/preview", requireAuth, async (req, res) => {
 router.post("/import-survey", requireAuth, withTenant, async (req, res) => {
   await assertCanCreateForm(req.company, req.tenant, req.userId, FormIndex);
   const survey = readSurvey(req.body?.base64, req.body?.filename);
-  const { fields, rows, blanked, skipped } = buildSurvey(survey, req.body?.types);
+  const { fields, rows, blanked, skipped } = buildSurvey(survey, req.body?.types, safeTz(req.body?.tz));
   const title = String(req.body?.title || "").trim().slice(0, 200) || survey.title;
   const body = { title, description: "", fields: sanitizeFields(fields), source: "manual" };
   const sizes = rows.map((r) => submissionSize(r.answers));
@@ -185,9 +189,11 @@ router.get("/", requireAuth, withTenant, async (req, res) => {
 // Public repository, served from the platform directory (no customer DB hit).
 // Declared before "/:id".
 router.get("/public", async (req, res) => {
-  const filter = { isPublic: true, publishedAt: { $ne: null }, closed: { $ne: true } };
+  const filter = { isPublic: true, publishedAt: { $ne: null }, closed: { $ne: true }, full: { $ne: true } };
   if (req.query.q) filter.title = { $regex: escapeRegex(req.query.q), $options: "i" };
-  res.json(await FormIndex.find(filter).select("title description fieldCount preview publishedAt").sort({ publishedAt: -1 }).limit(100));
+  const now = new Date();
+  const found = await FormIndex.find(filter).select("title description fieldCount preview publishedAt closeAt").sort({ publishedAt: -1 }).limit(200).lean();
+  res.json(found.filter((f) => !f.closeAt || f.closeAt > now).slice(0, 100).map(({ closeAt, ...f }) => f));
 });
 
 // Fetch one form. Published forms are public (that's what a share link opens);
@@ -268,7 +274,7 @@ router.post("/:id/publish", requireAuth, async (req, res) => {
   const updated = await tenant.Form.findByIdAndUpdate(req.params.id, { publishedAt: new Date(), ...reopen }, { new: true });
   if (!updated) throw httpError(404, "Form not found");
   await syncIndex(updated, idx.companyId);
-  if (reopen.closed === false) await FormIndex.updateOne({ _id: idx._id }, { $set: { closed: false } });
+  await indexAvailability(updated, await checkAvailability(tenant, updated));
   if (!wasPublished && (await FormIndex.countDocuments({ ownerId: idx.ownerId, publishedAt: { $ne: null } }, { limit: 2 })) === 1) funnel("first_publish", req, { ownerId: idx.ownerId });
   logger.info("form", `Form published: ${updated.title}`, { req, meta: { formId: updated._id } });
   res.json({ ...withAccess(updated, access), availability: availabilityView(updated, await checkAvailability(tenant, updated)) });
@@ -297,7 +303,7 @@ router.put("/:id/availability", requireAuth, async (req, res) => {
   Object.assign(form, cleanAvailability(req.body, form, await checkAvailability(tenant, form)));
   await form.save({ timestamps: false });
   const now = await checkAvailability(tenant, form);
-  await FormIndex.updateOne({ _id: idx._id }, { $set: { closed: !!form.closed } }, { timestamps: false });
+  await indexAvailability(form, now);
   logger.info("form", `Form ${now.open ? "open" : "closed"}: ${form.title}`, { req, meta: { formId: form._id, reason: now.reason } });
   res.json({ availability: availabilityView(form, now) });
 });

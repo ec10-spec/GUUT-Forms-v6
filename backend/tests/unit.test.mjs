@@ -8,6 +8,7 @@ import { validateValue, cleanSubmission } from "../utils/answers.js";
 import { readSurvey, buildSurvey, guessType } from "../utils/surveyImport.js";
 import { buildKpis, sanitizeKpis } from "../utils/kpis.js";
 import { sanitizeSigners, signToken, parseSignToken, tokenOk, nextSigner, hashDocument } from "../utils/signing.js";
+import { toDate, parseWorkbook, suggestMapping, cleanRows } from "../utils/importer.js";
 import { PROVIDERS } from "../utils/aiProviders.js";
 import { parseFilters, filterRows, crossTab, sanitizeView } from "../utils/analyticsView.js";
 import { contentHash } from "../utils/approval.js";
@@ -170,4 +171,25 @@ test("checkboxes from Google Forms and Typeform exports", () => {
   const type = readSurvey(b64(["#,Which do you use?,Email,Phone,Age,Submit Date (UTC)", "a,,Email,Phone,30,2026-03-01 10:00:00", "b,,Email,,41,2026-03-02 10:00:00"].join("\n")), "t.csv");
   assert.deepEqual(type.questions.map((x) => [x.label, x.type]), [["Which do you use?", "checkbox"], ["Age", "number"]]);
   assert.deepEqual(buildSurvey(type).rows.map((r) => r.answers.q1), [["Email", "Phone"], ["Email"]]);
+});
+
+test("imports: answers stay as typed, times use the right zone", () => {
+  const enc = (x) => Buffer.from(x, "utf8").toString("base64");
+  const p = parseWorkbook(enc("When,Size\n2026-10-27 20:10,1-5\n"), "a.csv");
+  assert.deepEqual(p.rows, [["2026-10-27 20:10", "1-5"]]);
+  assert.equal(parseWorkbook(Buffer.from([65, 10, 0x43, 0x61, 0x66, 0xe9, 10]).toString("base64"), "b.csv").rows[0][0], "Caf\u00e9");
+  const iso = (v, tz) => toDate(v, tz)?.toISOString();
+  assert.equal(iso("10/27/2026 8:10:00 PM", "America/Los_Angeles"), "2026-10-28T03:10:00.000Z");
+  assert.equal(iso("2026-10-27 20:10", "Asia/Kolkata"), "2026-10-27T14:40:00.000Z");
+  assert.equal(iso("2026-11-01 12:00", "America/New_York"), "2026-11-01T17:00:00.000Z"); // the day clocks change
+  assert.equal(iso("2026/10/27 8:10:00 PM EST", "Asia/Kolkata"), "2026-10-28T01:10:00.000Z");
+  assert.equal(iso("2026-10-27T20:10:00+02:00", "Asia/Kolkata"), "2026-10-27T18:10:00.000Z");
+  for (const d of ["2026-10-27", "10/27/2026", "10/27/26", "Oct 27, 2026"]) assert.equal(iso(d, "America/Los_Angeles"), "2026-10-27T12:00:00.000Z", d);
+  assert.equal(toDate("not a date"), null);
+  // A CSV exported from GUUT Forms keeps its exact times when it is imported again.
+  const f = [{ id: "a", type: "text", label: "Name", order: 0 }];
+  const own = parseWorkbook(enc("Submitted (America/Los_Angeles),Submitted (UTC),Name\n2026-10-27 20:10,2026-10-28 03:10,Lee\n"));
+  const m = suggestMapping(own.headers, f);
+  assert.equal(m.timestampColumn, "Submitted (UTC)");
+  assert.equal(cleanRows({ fields: f, ...own, ...m, tz: "Asia/Dubai" }).rows[0].createdAt.toISOString(), "2026-10-28T03:10:00.000Z");
 });

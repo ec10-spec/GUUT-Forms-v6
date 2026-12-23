@@ -105,7 +105,7 @@ export function Billing() {
           </div>
         ))}
       </div>
-      <p className="settings-hint small pricing-note">Online payment is not set up yet. Plan changes are confirmed by the platform team. Prices are provisional.</p>
+      <p className="settings-hint small pricing-note">Online payment is not set up yet. Plan changes are confirmed by the platform team.</p>
       {getUser()?.role === "admin" && (
         <section className="danger-zone">
           <h2 className="settings-subhead">Cancel and delete</h2>

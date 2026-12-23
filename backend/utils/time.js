@@ -22,6 +22,20 @@ function fmt(tz) {
   return cache.get(z);
 }
 
+/** The moment a wall-clock time happens in a zone. "wall" holds that clock reading as if it were UTC. */
+export function zonedToUtc(wall, tz = "UTC") {
+  const z = safeTz(tz);
+  if (z === "UTC") return new Date(wall);
+  const f = new Intl.DateTimeFormat("en-US", { timeZone: z, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" });
+  const offset = (t) => {
+    const p = Object.fromEntries(f.formatToParts(t).map((x) => [x.type, Number(x.value)]));
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(t / 1000) * 1000;
+  };
+  const w = new Date(wall).getTime();
+  const first = w - offset(w);
+  return new Date(w - offset(first)); // the second look settles days when the clocks change
+}
+
 /** YYYY-MM-DD of a moment in the given zone. */
 export function dayKey(date, tz = "UTC") {
   const parts = fmt(tz).formatToParts(new Date(date));

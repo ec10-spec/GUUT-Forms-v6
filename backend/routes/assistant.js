@@ -54,7 +54,7 @@ const GUIDE = `How GUUT Forms works (use this to answer "how do I" questions; do
 - Explore: public forms anyone can fill in, or "Use as template" to copy one.
 - Notifications (Settings): emails when a form is created (admins), when responses arrive (every response, every N hours or every N responses), and for access requests.
 - AI: everyone uses their own Claude, ChatGPT, Gemini or Mistral key, saved in Settings, AI. Usage is under Settings, Usage. GUUT AI history can be switched off in its options menu.
-- Plans: Freemium ($0, individuals, up to 10 forms), Teams ($29 a month, up to 10 people; upgrade from Pricing without a new account), Servers (contact us; your own install and database). Prices are placeholders.
+- Plans: Freemium ($0, individuals, up to 10 forms), Teams ($29 a month, up to 10 people; upgrade from Pricing without a new account), Servers (contact us; your own install and database).
 - Sign in with email and password, or with Google, Microsoft or Apple when they are set up. Connect or disconnect them in Settings, Account; accounts made with them can set a password there too.
 - Problems: "Report a problem" is in the sidebar and in GUUT AI's options menu.`;
 
@@ -69,7 +69,7 @@ You can:
 
 Reply with ONLY a JSON object, no markdown fences:
 {
-  "reply": string,   // what you say. Plain text, short paragraphs or lines starting with "- ". No tables, headings or emojis.
+  "reply": string,   // what you say. Plain text, short paragraphs or lines starting with "- ". No tables, headings, emojis or em dashes.
   "actions": [       // optional buttons for the person; [] when none
     { "type": "open_form", "formId": string, "label": string },          // formId must come from FORMS
     { "type": "navigate", "to": string, "label": string },               // "to" must be one of PAGES

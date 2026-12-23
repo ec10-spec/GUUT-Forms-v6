@@ -18,7 +18,7 @@ import { cleanSubmission, isFileRef, isSignature } from "../utils/answers.js";
 import { findFile, signedFileUrl } from "../utils/uploads.js";
 import { safeTz, localDateTime } from "../utils/time.js";
 import { appUrl, mailEnabled } from "../utils/mailer.js";
-import { assertAccepting } from "../utils/availability.js";
+import { assertAccepting, checkAvailability } from "../utils/availability.js";
 import { startSigning, nextSigner, signToken, signersView } from "../utils/signing.js";
 import { streamSignedPdf } from "../utils/signedPdf.js";
 import { canEdit } from "../utils/access.js";
@@ -101,6 +101,7 @@ router.post("/:formId", submitLimiter, async (req, res) => {
   await bumpStorage(idx.companyId, size);
   if (signing.signers?.length) inviteSigner({ idx, sub: submission.toObject(), i: 0 });
   notifyResponse(idx); // best effort, never blocks or fails the respondent
+  if (form.maxResponses) background(checkAvailability(tenant, form).then((a) => a.reason === "limit" && FormIndex.updateOne({ _id: idx._id }, { $set: { full: true } }, { timestamps: false })).catch(() => {}));
   background(tenant.Submission.countDocuments({ formId: form._id, imported: { $ne: true } }, { limit: 2 }).then((n) => {
     if (n === 1) funnel("first_response", req, { ownerId: idx.ownerId, formId: String(idx._id) });
   }).catch(() => {}));
@@ -177,7 +178,7 @@ router.post("/:formId/import", requireAuth, async (req, res) => {
   if (!form) throw httpError(404, "Form not found");
   const { headers, rows } = parseWorkbook(req.body?.base64, req.body?.filename);
   const fields = [...form.fields].sort((a, b) => a.order - b.order);
-  const cleaned = cleanRows({ fields, headers, rows, mapping: req.body?.mapping || {}, timestampColumn: req.body?.timestampColumn || null });
+  const cleaned = cleanRows({ fields, headers, rows, mapping: req.body?.mapping || {}, timestampColumn: req.body?.timestampColumn || null, tz: safeTz(req.body?.tz) });
   const summary = {
     total: rows.length, importable: cleaned.rows.length, skipped: cleaned.skipped, skippedEmpty: cleaned.skippedEmpty,
     skippedMissing: cleaned.skippedMissing, badTimestamps: cleaned.badTimestamps, issueCount: cleaned.issues.length, issues: cleaned.issues.slice(0, 50),

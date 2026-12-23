@@ -84,7 +84,13 @@ router.post("/generate-form", requireAuth, tokenLimiter, async (req, res) => {
 
   let draft;
   try {
-    draft = extractJson(result.text);
+    try { draft = extractJson(result.text); } catch (err) {
+      if (result.truncated) throw err;
+      // Models now and then break the format. One silent second try fixes nearly all of those.
+      result = await runModel({ ...cfg, system: `${SYSTEM_PROMPT}\n\nReply with the JSON object only, complete and valid.`, prompt, attachment, maxTokens: req.effectiveMaxTokens });
+      await recordTokenUsage({ userId: req.userId, provider: cfg.provider, model: cfg.model, promptTokens: result.inputTokens, completionTokens: result.outputTokens, endpoint: "ai_generate_form", viaPlatform: cfg.viaPlatform });
+      draft = extractJson(result.text);
+    }
   } catch {
     throw httpError(result.truncated ? 422 : 502, result.truncated
       ? "That form was too large for the AI to finish in one go. Try a shorter description or ask for fewer fields."

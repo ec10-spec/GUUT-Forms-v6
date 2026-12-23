@@ -1,7 +1,7 @@
 import XLSX from "xlsx";
 import { httpError } from "./http.js";
 import { validateValue } from "./answers.js";
-import { toDate, MAX_IMPORT_ROWS } from "./importer.js";
+import { toDate, readWorkbook, MAX_IMPORT_ROWS } from "./importer.js";
 
 // Builds a form FROM a survey export: SurveyMonkey first, and any one-row-per-response file (Google Forms,
 // Typeform, Excel). SurveyMonkey's "All responses" export can use two header rows: the question, then
@@ -22,11 +22,10 @@ const MAX_FIELDS = 300;
 function readGrid(base64) {
   if (typeof base64 !== "string" || !base64) throw httpError(400, "Choose a file to import.");
   const buf = Buffer.from(base64, "base64");
-  const binary = (buf[0] === 0x50 && buf[1] === 0x4b) || (buf[0] === 0xd0 && buf[1] === 0xcf);
   if (buf.subarray(0, 4).toString() === "%PDF") throw httpError(400, "That is a PDF. Export the responses as CSV or Excel instead.");
   let wb;
   try {
-    wb = binary ? XLSX.read(buf, { type: "buffer", cellDates: true }) : XLSX.read(buf.toString("utf8").replace(/^\ufeff/, ""), { type: "string", raw: true });
+    wb = readWorkbook(buf);
   } catch { throw httpError(400, "Couldn't read that file. Use a .csv, .xlsx or .xls file. If you downloaded a .zip, unzip it first."); }
   let best = [];
   for (const n of wb.SheetNames) {
@@ -160,7 +159,7 @@ export const surveyPreview = (s) => ({
 });
 
 /** Applies the person's choices ({ key: type | "skip" }) and converts every row to stored answers. */
-export function buildSurvey(s, types = {}) {
+export function buildSurvey(s, types = {}, tz = "UTC") {
   const used = s.questions.map((q) => {
     const t = types?.[q.key];
     if (t === "skip") return null;
@@ -197,7 +196,7 @@ export function buildSurvey(s, types = {}) {
       answers[f.id] = value;
       if (Array.isArray(value) ? value.length : value !== "") any = true;
     });
-    if (any) out.push({ answers, createdAt: s.when >= 0 ? toDate(r[s.when]) : null });
+    if (any) out.push({ answers, createdAt: s.when >= 0 ? toDate(r[s.when], tz) : null });
   }
   return { fields, rows: out, blanked, skipped: s.rows.length - out.length };
 }

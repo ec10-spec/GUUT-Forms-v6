@@ -560,6 +560,7 @@ try {
   check("take offline", (await api("POST", `/forms/${cf}/unpublish`, {}, T)).body.publishedAt === null && (await api("GET", `/forms/${cf}`)).status === 404 && (await send(cf)).status === 403);
   check("responses survive, publishing again works", (await api("GET", `/submissions/${cf}`, undefined, T)).body.length === 3 && (await api("POST", `/forms/${cf}/publish`, {}, T)).status === 200);
 
+  const b64Early = (x) => Buffer.from(x).toString("base64");
   await api("PUT", `/forms/${cf}/availability`, { closed: true }, T); await api("POST", `/forms/${cf}/unpublish`, {}, T);
   check("publishing again reopens a closed form", (await api("POST", `/forms/${cf}/publish`, {}, T)).body.availability.open === true && (await send(cf)).status === 201);
   await api("PUT", `/forms/${cf}`, { isPublic: true }, T);
@@ -567,7 +568,20 @@ try {
   const l1 = await listed(); await api("PUT", `/forms/${cf}/availability`, { closed: true }, T); const l2 = await listed();
   check("closed forms leave Explore", l1 === true && l2 === false);
 
+  await api("PUT", `/forms/${cf}/availability`, { closed: false, maxResponses: null, closeAt: null }, T);
+  const l3 = await listed();
+  const have = (await api("GET", `/submissions/${cf}`, undefined, T)).body.length;
+  await api("PUT", `/forms/${cf}/availability`, { maxResponses: have + 1 }, T); const l4 = await listed();
+  const last = await send(cf); await new Promise((r) => setTimeout(r, 500)); const l5 = await listed();
+  await api("PUT", `/forms/${cf}/availability`, { closed: false }, T); const l6 = await listed();
+  await api("PUT", `/forms/${cf}/availability`, { closeAt: new Date(Date.now() + 1200).toISOString() }, T); const l7 = await listed();
+  await new Promise((r) => setTimeout(r, 1400)); const l8 = await listed();
+  check("full or past-date forms leave Explore, reopening brings them back", last.status === 201 && [l3, l4, l5, l6, l7, l8].join() === "true,true,false,true,true,false", [l3, l4, l5, l6, l7, l8]);
+
   suite("v15: survey import and KPIs");
+  const smTz = await api("POST", "/forms/import-survey", { base64: b64Early("Timestamp,How was it?\n10/27/2026 8:10:00 PM,Good\n10/27/2026 8:30:00 PM,Bad\n"), filename: "Zone.csv", tz: "America/Los_Angeles" }, T);
+  const zs = (await api("GET", `/submissions/${smTz.body?.form?._id}`, undefined, T)).body;
+  check("imported times are read in the importer's zone", smTz.status === 201 && zs.some((x) => x.createdAt === "2026-10-28T03:10:00.000Z"), zs);
   const b64 = (x) => Buffer.from(x).toString("base64");
   const day = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
   const sm = ["Respondent ID,Collector ID,End Date,IP Address,Which do you use?,,Overall,Plan", ",,,,Email,Phone,Response,Response",

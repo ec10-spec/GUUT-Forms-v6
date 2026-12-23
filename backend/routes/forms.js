@@ -185,7 +185,7 @@ router.get("/", requireAuth, withTenant, async (req, res) => {
 // Public repository, served from the platform directory (no customer DB hit).
 // Declared before "/:id".
 router.get("/public", async (req, res) => {
-  const filter = { isPublic: true, publishedAt: { $ne: null } };
+  const filter = { isPublic: true, publishedAt: { $ne: null }, closed: { $ne: true } };
   if (req.query.q) filter.title = { $regex: escapeRegex(req.query.q), $options: "i" };
   res.json(await FormIndex.find(filter).select("title description fieldCount preview publishedAt").sort({ publishedAt: -1 }).limit(100));
 });
@@ -262,12 +262,16 @@ router.post("/:id/publish", requireAuth, async (req, res) => {
   const current = await tenant.Form.findById(req.params.id).lean();
   if (!current) throw httpError(404, "Form not found");
   await assertCanPublish(req, idx, current);
-  const updated = await tenant.Form.findByIdAndUpdate(req.params.id, { publishedAt: new Date() }, { new: true });
+  // Going live (again) means open: whatever had closed the form before it went offline is cleared.
+  const was = await checkAvailability(tenant, current);
+  const reopen = !wasPublished && !was.open ? cleanAvailability({ closed: false }, current, was) : {};
+  const updated = await tenant.Form.findByIdAndUpdate(req.params.id, { publishedAt: new Date(), ...reopen }, { new: true });
   if (!updated) throw httpError(404, "Form not found");
   await syncIndex(updated, idx.companyId);
+  if (reopen.closed === false) await FormIndex.updateOne({ _id: idx._id }, { $set: { closed: false } });
   if (!wasPublished && (await FormIndex.countDocuments({ ownerId: idx.ownerId, publishedAt: { $ne: null } }, { limit: 2 })) === 1) funnel("first_publish", req, { ownerId: idx.ownerId });
   logger.info("form", `Form published: ${updated.title}`, { req, meta: { formId: updated._id } });
-  res.json(withAccess(updated, access));
+  res.json({ ...withAccess(updated, access), availability: availabilityView(updated, await checkAvailability(tenant, updated)) });
 });
 
 // Take a live form offline. It goes back to a draft: the link stops working and the form leaves Explore.
@@ -293,6 +297,7 @@ router.put("/:id/availability", requireAuth, async (req, res) => {
   Object.assign(form, cleanAvailability(req.body, form, await checkAvailability(tenant, form)));
   await form.save({ timestamps: false });
   const now = await checkAvailability(tenant, form);
+  await FormIndex.updateOne({ _id: idx._id }, { $set: { closed: !!form.closed } }, { timestamps: false });
   logger.info("form", `Form ${now.open ? "open" : "closed"}: ${form.title}`, { req, meta: { formId: form._id, reason: now.reason } });
   res.json({ availability: availabilityView(form, now) });
 });

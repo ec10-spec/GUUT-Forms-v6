@@ -297,6 +297,7 @@ export default function FormBuilder({ draft, formId, onSaved }) {
       let result = id ? await api.updateForm(id, buildPayload()) : await api.createForm(buildPayload());
       if (publish) result = await api.publishForm(result._id);
       const firstPublish = publish && !savedForm?.publishedAt;
+      if (publish && result.availability) setAvailability(result.availability);
       afterSave(result, sentSnap);
       setStatus(publish ? (firstPublish ? "Published" : "Changes are live") : "Saved");
       if (firstPublish) setShareSheet(true);
@@ -407,6 +408,9 @@ export default function FormBuilder({ draft, formId, onSaved }) {
   }
 
   const shareUrl = api.shareUrl(savedForm?._id || "pending");
+  // On phones the tab row scrolls sideways: keep the open tab in view.
+  const tabsRef = useRef(null);
+  useEffect(() => { const row = tabsRef.current, on = row?.querySelector(".active"); if (on && row.scrollWidth > row.clientWidth) row.scrollTo({ left: on.offsetLeft - row.offsetLeft - 40, behavior: "smooth" }); }, [tab]);
   const go = (t) => { setTab(t); setVisited((v) => ({ ...v, [t]: true })); };
   const live = !!savedForm?.publishedAt;
   const busyAny = saving || autoSaving;
@@ -453,7 +457,7 @@ export default function FormBuilder({ draft, formId, onSaved }) {
       </nav>
       <div className="workspace-header">
         <input ref={titleRef} className="form-title-input" value={title} onChange={(e) => setTitle(e.target.value)} disabled={readOnly} placeholder="Name your form" aria-label="Form title" title={title} />
-        <div className="workspace-tabs" role="tablist">
+        <div className="workspace-tabs" role="tablist" ref={tabsRef}>
           {[["build", "Build"], ["design", "Design"], ["preview", "Preview"]].map(([k, l]) => (
             <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "active" : ""} onClick={() => go(k)}>{l}</button>
           ))}
@@ -470,11 +474,11 @@ export default function FormBuilder({ draft, formId, onSaved }) {
             : <span className="status-pill draft">Draft</span>}
           {live && isPublic && <span className="status-pill public">On Explore</span>}
           {savedForm?._id && <ReviewChip key={`review-${shareOpen}`} formId={savedForm._id} dirty={dirty} updatedAt={savedForm.updatedAt} />}
-          {status ? <span className="status-toast">{status}</span> : saveState && <span className={`save-state ${dirty ? "dirty" : ""}`} aria-live="polite">{saveState}</span>}
+          {status && !dirty ? <span className="status-toast">{status}</span> : saveState && <span className={`save-state ${dirty ? "dirty" : ""}`} aria-live="polite">{saveState}</span>}
         </div>
         <div className="workspace-actions">
           <ShareMenu
-            shareUrl={shareUrl} published={live} isPublic={isPublic} listingStatus={listing}
+            shareUrl={shareUrl} published={live} closed={availability?.open === false} isPublic={isPublic} listingStatus={listing}
             onTogglePublic={togglePublic} form={savedForm} canManage={canManage} onSharePeople={() => setShareOpen(true)}
           />
           {!readOnly && !live && (
@@ -605,13 +609,13 @@ export default function FormBuilder({ draft, formId, onSaved }) {
 
       {tab === "preview" && (
         <div className="preview-tab">
-          <FormRenderer form={{ _id: savedForm?._id || "preview", title, description, fields, theme, signerLabels: signers.map((s) => s.label).filter(Boolean) }} previewOnly={!savedForm} />
+          <FormRenderer form={{ _id: savedForm?._id || "preview", title, description, fields, theme, signerLabels: signers.map((s) => s.label).filter(Boolean) }} preview />
         </div>
       )}
 
       {/* Stays mounted once opened, so the AI chat and filters survive switching tabs. */}
       {savedForm && visited.responses && (
-        <div hidden={tab !== "responses"}><SubmissionsView form={savedForm} /></div>
+        <div hidden={tab !== "responses"}><SubmissionsView form={savedForm} closed={availability?.open === false} /></div>
       )}
 
       {/* Opened fresh each time, so new responses are always counted. */}

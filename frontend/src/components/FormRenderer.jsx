@@ -95,8 +95,9 @@ function FilePicker({ form, field, value, onChange, previewOnly, describedBy }) 
  * light palette (not the viewer's dark mode), so the owner's colours look the way they were chosen.
  * fullPage: the page background is painted by the caller (public page), so no coloured band here.
  */
+// preview: the builder's Preview tab. Answers are checked, nothing is saved or sent to signers.
 // demo: a sample form (landing page, #/example): answers are checked like a real form, nothing is sent.
-export default function FormRenderer({ form, onSubmitted, previewOnly = false, fullPage = false, hideBranding = true, demo = false, demoNote = null }) {
+export default function FormRenderer({ form, onSubmitted, previewOnly = false, fullPage = false, hideBranding = true, demo = false, demoNote = null, preview = false }) {
   const [answers, setAnswers] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
@@ -134,7 +135,7 @@ export default function FormRenderer({ form, onSubmitted, previewOnly = false, f
       document.getElementById(`q_${errors[0].fieldId}`)?.focus?.();
       return;
     }
-    if (demo) { setDone(true); onSubmitted?.(clean); return; }
+    if (demo || preview) { setDone(true); onSubmitted?.(clean); return; }
     setSubmitting(true);
     try {
       const r = await api.submit(form._id, clean);
@@ -156,7 +157,7 @@ export default function FormRenderer({ form, onSubmitted, previewOnly = false, f
         <div className="form-renderer thank-you">
           {header && <img className="form-header-image" src={header} alt="" />}
           <h1>{form.title}</h1>
-          <p className="submitted-message" style={{ color: accent }}>{demo ? "This is what respondents see after they submit. Nothing was sent: this is a sample form." : "Thanks, your response was recorded."}</p>
+          <p className="submitted-message" style={{ color: accent }}>{preview ? "This is what respondents see after they submit. Nothing was sent: this is a preview." : demo ? "This is what respondents see after they submit. Nothing was sent: this is a sample form." : "Thanks, your response was recorded."}</p>
           {nextSigners.length > 0 && <p className="form-desc">Next, {nextSigners.length === 1 ? `${nextSigners[0]} signs` : `${nextSigners.slice(0, -1).join(", ")} and ${nextSigners.at(-1)} sign in turn`}. {nextSigners[0]} gets a private link{nextSigners.length > 1 ? " first" : ""}.</p>}
           {demo && demoNote}
           <button type="button" className="secondary" onClick={() => { setAnswers({}); setFieldErrors({}); setDone(false); }}>Submit another response</button>
@@ -211,7 +212,7 @@ export default function FormRenderer({ form, onSubmitted, previewOnly = false, f
                 </select>
               )}
               {f.type === "rating" && <Rating field={f} value={answers[f.id]} onChange={(v) => setAnswer(f.id, v)} color={accent} describedBy={fieldErrors[f.id] ? `q_${f.id}_err` : undefined} />}
-              {f.type === "file" && <FilePicker form={form} field={f} value={answers[f.id]} onChange={(v) => setAnswer(f.id, v)} previewOnly={previewOnly} describedBy={fieldErrors[f.id] ? `q_${f.id}_err` : undefined} />}
+              {f.type === "file" && <FilePicker form={form} field={f} value={answers[f.id]} onChange={(v) => setAnswer(f.id, v)} previewOnly={previewOnly || preview} describedBy={fieldErrors[f.id] ? `q_${f.id}_err` : undefined} />}
               {f.type === "signature" && <SignaturePad id={`q_${f.id}`} value={answers[f.id]} onChange={(v) => setAnswer(f.id, v)} invalid={!!fieldErrors[f.id]} describedBy={fieldErrors[f.id] ? `q_${f.id}_err` : undefined} />}
               {fieldErrors[f.id] && <span className="field-error" id={`q_${f.id}_err`} role="alert">{fieldErrors[f.id]}</span>}
             </div>

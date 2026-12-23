@@ -14,7 +14,7 @@ import EmbedModal from "./EmbedModal.jsx";
  * at their own backend ("Send responses to a different server", SETUP.md).
  * "Share with people" opens per-form sharing (view/edit access for teammates).
  */
-export default function ShareMenu({ shareUrl, published, isPublic, listingStatus = "none", onTogglePublic, form, canManage = true, onSharePeople }) {
+export default function ShareMenu({ shareUrl, published, closed = false, isPublic, listingStatus = "none", onTogglePublic, form, canManage = true, onSharePeople }) {
   const saved = !!form?._id;
   // Anyone can download the HTML file; only business accounts and the platform
   // team can send its responses to a different backend.
@@ -78,10 +78,11 @@ export default function ShareMenu({ shareUrl, published, isPublic, listingStatus
 
       {open && (
         <div className="share-panel">
+          {published && closed && <p className="share-closed">This form is closed. People who open the link see your closed message. Reopen it from "Closed" beside the form's name.</p>}
           <div className={`share-row ${published ? "" : "disabled"}`} onClick={copy} title={published ? "" : "Publish this form to get a shareable link"}>
             <div>
               <strong>Copy link</strong>
-              <span>{published ? "Anyone with the link can fill this out" : "Publish the form first"}</span>
+              <span>{published ? closed ? "Works again once you reopen the form" : "Anyone with the link can fill this out" : "Publish the form first"}</span>
             </div>
             {published && <span className="share-row-action">{copied ? "Copied" : "Copy"}</span>}
           </div>

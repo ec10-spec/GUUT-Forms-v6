@@ -25,7 +25,7 @@ function Cell({ field, value, expanded }) {
   return <span className={`cell-text ${expanded ? "" : "clamp"}`} title={text.length > 80 ? text : undefined}>{text}</span>;
 }
 
-export default function SubmissionsView({ form }) {
+export default function SubmissionsView({ form, closed = false }) {
   const [submissions, setSubmissions] = useState([]);
   const [q, setQ] = useState("");
   const [loading, setLoading] = useState(true);
@@ -118,7 +118,7 @@ export default function SubmissionsView({ form }) {
           {loading ? (
             <p>Loading...</p>
           ) : submissions.length === 0 ? (
-            q.trim() ? <p className="empty-hint">No responses match that search.</p> : <NoResponses form={form} />
+            q.trim() ? <p className="empty-hint">No responses match that search.</p> : <NoResponses form={form} closed={closed} />
           ) : (
             <div className="table-scroll">
               <table className="resp-table">
@@ -174,14 +174,16 @@ function SigningCell({ form, s, canRemind }) {
 }
 
 /** Empty responses: what to do next, right here (copy the link, or open the form to send a test response). */
-function NoResponses({ form }) {
+function NoResponses({ form, closed }) {
   const [copied, setCopied] = useState(false);
   const live = !!form.publishedAt;
   const url = api.shareUrl(form._id);
   return (
     <div className="empty-state compact">
       <h3>No responses yet</h3>
-      {live ? (
+      {live && closed ? (
+        <p>This form is closed, so nobody can answer it. Click "Closed" beside the form's name to reopen it.</p>
+      ) : live ? (
         <>
           <p>Send the link to people, or open the form and send a test response yourself.</p>
           <div className="copy-row">

@@ -560,6 +560,13 @@ try {
   check("take offline", (await api("POST", `/forms/${cf}/unpublish`, {}, T)).body.publishedAt === null && (await api("GET", `/forms/${cf}`)).status === 404 && (await send(cf)).status === 403);
   check("responses survive, publishing again works", (await api("GET", `/submissions/${cf}`, undefined, T)).body.length === 3 && (await api("POST", `/forms/${cf}/publish`, {}, T)).status === 200);
 
+  await api("PUT", `/forms/${cf}/availability`, { closed: true }, T); await api("POST", `/forms/${cf}/unpublish`, {}, T);
+  check("publishing again reopens a closed form", (await api("POST", `/forms/${cf}/publish`, {}, T)).body.availability.open === true && (await send(cf)).status === 201);
+  await api("PUT", `/forms/${cf}`, { isPublic: true }, T);
+  const listed = async () => (await api("GET", "/forms/public?q=Closing")).body.some((x) => x._id === cf);
+  const l1 = await listed(); await api("PUT", `/forms/${cf}/availability`, { closed: true }, T); const l2 = await listed();
+  check("closed forms leave Explore", l1 === true && l2 === false);
+
   suite("v15: survey import and KPIs");
   const b64 = (x) => Buffer.from(x).toString("base64");
   const day = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);

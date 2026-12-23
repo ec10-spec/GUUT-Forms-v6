@@ -46,7 +46,7 @@ export function newField(type, order) {
   return {
     id,
     type,
-    label: "Untitled question",
+    label: type === "signature" ? "Signature" : "Untitled question",
     placeholder: "",
     required: type === "signature",
     options: needsOptions(type) ? ["Option 1", "Option 2"] : [],

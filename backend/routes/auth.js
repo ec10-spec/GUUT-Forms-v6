@@ -156,7 +156,7 @@ const joinInfoLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 60, standar
 router.get("/join-info", joinInfoLimiter, async (req, res) => {
   const code = normalizeJoinCode(req.query.code);
   const target = code ? await Company.findOne({ joinCode: code, type: "business", joinEnabled: true }).select("name") : null;
-  if (!target) throw httpError(404, "That company link isn't valid, or the company isn't accepting new members.");
+  if (!target) throw httpError(404, "That company code or link isn't valid, or the company isn't accepting new members.");
   res.json({ companyName: target.name });
 });
 
@@ -169,7 +169,7 @@ router.post("/request-join", requireAuth, async (req, res) => {
   if (user.role === "superadmin") throw httpError(403, "Platform accounts can't join a company.");
   const code = normalizeJoinCode(req.body?.joinCode);
   const target = code ? await Company.findOne({ joinCode: code, type: "business", joinEnabled: true }) : null;
-  if (!target) throw httpError(404, "That company link isn't valid, or the company isn't accepting new members.");
+  if (!target) throw httpError(404, "That company code or link isn't valid, or the company isn't accepting new members.");
   if (user.companyId && String(user.companyId) === String(target._id)) throw httpError(400, "You are already a member of this company.");
   if (user.companyId) {
     const mine = await Company.findById(user.companyId).select("type");

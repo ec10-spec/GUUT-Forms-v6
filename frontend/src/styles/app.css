@@ -1915,3 +1915,17 @@ button.drop-zone { width: 100%; background: transparent; color: inherit; font: i
 .an-empty { color: var(--text-muted); padding: 20px 0; text-align: center; }
 @media (max-width: 640px) { .workspace-tabs { max-width: 100%; overflow-x: auto; } .workspace-tabs button { padding-left: 10px; padding-right: 10px; flex: none; } }
 @media (max-width: 800px) { .an-grid { grid-template-columns: minmax(0, 1fr); } .an-card.full { grid-column: auto; } .an-stats { grid-template-columns: 1fr 1fr; } .an-bar select { width: 140px; } .an-width { display: none; } }
+
+/* v15.1: fixes from the persona walk-through */
+:root[data-theme="dark"] { color-scheme: dark; }
+.form-light, .public-page { color-scheme: light; }
+:root[data-theme="dark"] header.pub-bar .pub-start, :root[data-theme="dark"] header.pub-bar .pub-start:hover:not(:disabled) { color: #fff; }
+:root[data-theme="dark"] .danger-text { color: #ffb4a8; }
+.share-closed { margin: 0; padding: 10px 14px; font-size: 13px; line-height: 1.45; background: var(--gold-soft); color: var(--text); }
+@media (max-width: 640px) {
+  .settings-tabs { max-width: 100%; overflow-x: auto; }
+  .settings-tabs button { flex: none; }
+  .provider-options { display: grid; grid-template-columns: 1fr 1fr; }
+  .provider-options .theme-option { min-width: 0; }
+  .shell.with-sidebar .app-shell { padding-bottom: 96px; }
+}

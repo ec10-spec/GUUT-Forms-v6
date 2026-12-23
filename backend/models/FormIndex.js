@@ -17,6 +17,7 @@ const FormIndexSchema = new mongoose.Schema(
     preview: { type: [String], default: undefined },
     isPublic: { type: Boolean, default: false },
     publishedAt: { type: Date, default: null },
+    closed: { type: Boolean, default: false }, // closed by hand: left out of Explore
     // Per-form sharing. Only people in the same company can ever appear here
     // (enforced on every write and re-checked on every read, see utils/access.js).
     // Stores user ids and roles only, never form content.
